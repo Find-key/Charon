@@ -7,6 +7,30 @@ uint8_t* LdrAddress = 0;
 uint8_t* InLoadOrderModuleListAddress = 0;
 
 /**
+ * @brief 获取 PE/DLL 的指定节的地址
+ */
+bool GetSectionAddrByName(uint8_t* img, const char* name, SectionInfo* sec) {
+	if (img && name) {
+		uint8_t* NtHeader = *(uint32_t*)(img + 0x3C) + img;
+		uint16_t NumberOfSections = *(uint16_t*)(NtHeader + 6);
+		uint8_t* SectionsTable = *(uint16_t*)(NtHeader + 4 + 0x10) + 4 + 20 + NtHeader;
+		for (int i = 0; i < NumberOfSections; i++) {
+			/*
+			 * 通过比对 SectionsTable 的每一项的 SectionName 字段来确定项
+			 */
+			if (CmpStrsIgnCase(name, SectionsTable + i * 0x28)) {
+				sec->addr = *(uint32_t*)(SectionsTable + 0x28 * i + 0xC) + img;
+				sec->size = *(uint32_t*)(SectionsTable + 0x28 * i + 0x8);
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+
+/**
  * @brief 初始化 PEB、Ldr、 InLoadOrderModuleList 地址
  */
 void PLIInit() {
@@ -20,19 +44,7 @@ void PLIInit() {
 	ImageSize = *(uint32_t*)(NtHeader + 0x50);
 
 
-	uint16_t NumberOfSections = *(uint16_t*)(NtHeader + 6);
-	uint8_t* SectionsTable = *(uint16_t*)(NtHeader + 4 + 0x10) + 4 + 20 + NtHeader;
-
-	for (int i = 0; i < NumberOfSections; i++) {
-		/*
-		 * 通过比对 SectionsTable 的每一项的 SectionName 字段来确定项
-		 */
-		if (CmpStrsIgnCase(".text", SectionsTable+i*0x28)) {
-			TextAddress = *(uint32_t*)(SectionsTable + 0x28*i + 0xC) + ImageAddress;
-			TextSize = *(uint32_t*)(SectionsTable + 0x28*i + 0x8);
-			break;
-		}
-	}
+	GetSectionAddrByName(ImageAddress, ".text", &Text);
 }
 
 

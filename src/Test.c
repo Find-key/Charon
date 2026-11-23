@@ -28,9 +28,11 @@ int Test() {
         failed = 1;
     }
 
+
+
     for (uint32_t i = 0; i < 3; i++) {
         printf("Sleep loop %d\n", i + 1);
-        Parameter p = { 1, 30000 };
+        Parameter p = { 1, 10000 };
         ShadowCall(SleepObf, &p);
     }
     

@@ -1,11 +1,11 @@
 #pragma once
 #include "Common.h"
+#include "PEBWalk.h"
 
 extern WIN_API API;
 extern uint8_t* ImageAddress;
 extern uint64_t ImageSize;
-extern uint8_t* TextAddress;
-extern uint64_t TextSize;
+extern SectionInfo Text;
 
 extern uint8_t* pNtdll;
 extern uint8_t* pKernel32;

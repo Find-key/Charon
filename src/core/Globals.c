@@ -3,8 +3,7 @@
 WIN_API API;
 uint8_t* ImageAddress = 0;
 uint64_t ImageSize = 0;
-uint8_t* TextAddress = 0;
-uint64_t TextSize = 0;
+SectionInfo Text = { 0 };
 
 uint8_t* pNtdll = 0;
 uint8_t* pKernel32 = 0;

@@ -1,5 +1,9 @@
 #include "StackSpoof.h"
+#include "Memory.h"
+#include "Globals.h"
 
+GadgetInfo gi = { 2, 0x23ff };		// jmp rbx
+void* gad = 0;
 
 /**
  * @brief 通过覆盖当前函数的为零来阻止栈回溯
@@ -10,6 +14,18 @@
  * @return uint64_t  成功返回调用函数的返回值，失败返回 0
  */
 uint64_t ShadowCall(uint8_t* func, Parameter* para) {
+	if (gad == 0) {
+		SectionInfo NtText = { 0 };
+		if (GetSectionAddrByName(pNtdll, ".text", &NtText)) {
+			gad = FindGadget(&NtText, &gi);
+		} else {
+			return 0;
+		}
+	}
+
+	Spoof(func, para);
+
+
 	void* ReturnAddress = _ReturnAddress();
 	*(void**)_AddressOfReturnAddress() = 0;
 	uint64_t result = 0;

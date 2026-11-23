@@ -15,3 +15,4 @@ typedef uint64_t(*func5)(uint64_t p1, uint64_t p2, uint64_t p3, uint64_t p4, uin
 typedef uint64_t(*func6)(uint64_t p1, uint64_t p2, uint64_t p3, uint64_t p4, uint64_t p5, uint64_t p6);
 
 uint64_t ShadowCall(uint8_t* func, Parameter* para);
+uint64_t Spoof(uint8_t* func, Parameter* para);
