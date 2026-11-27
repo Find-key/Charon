@@ -42,6 +42,9 @@
     <ClCompile Include="src\evasion\Spoof.c">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="src\inject\Inject.c">
+      <Filter>源文件</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\PEBWalk.h">
@@ -72,6 +75,9 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="include\StackSpoof.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Inject.h">
       <Filter>头文件</Filter>
     </ClInclude>
   </ItemGroup>

@@ -8,3 +8,4 @@
 
 #define ResolveByName(funcname, pmodule)                                    \
     API.funcname = (pfn##funcname)GetFuncAddrByName((pmodule), #funcname)
+#define NT_SUCCESS(expr) expr >= 0

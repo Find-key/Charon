@@ -152,6 +152,7 @@
     <ClCompile Include="src\core\PEBWalk.c" />
     <ClCompile Include="src\evasion\SleepObf.c" />
     <ClCompile Include="src\evasion\Spoof.c" />
+    <ClCompile Include="src\inject\Inject.c" />
     <ClCompile Include="src\main.c" />
     <ClCompile Include="src\memory\Memory.c" />
     <ClCompile Include="src\syscalls\Syscalls.c" />
@@ -160,6 +161,7 @@
   <ItemGroup>
     <ClInclude Include="include\Common.h" />
     <ClInclude Include="include\Globals.h" />
+    <ClInclude Include="include\Inject.h" />
     <ClInclude Include="include\Memory.h" />
     <ClInclude Include="include\NativeUtils.h" />
     <ClInclude Include="include\PEBWalk.h" />

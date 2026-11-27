@@ -85,7 +85,7 @@ void SleepObf(uint32_t time) {
                 ProtRW.Rip = API.VirtualProtect;
                 ProtRW.Rcx = Text.addr;
                 ProtRW.Rdx = Text.size;
-                ProtRW.R8 = 0x04;  // PAGE_READWRITE
+                ProtRW.R8 = PAGE_READWRITE;
                 ProtRW.R9 = &ProtVal;
 
                 USTRING t = { Text.size, Text.size, Text.addr };
@@ -106,7 +106,7 @@ void SleepObf(uint32_t time) {
                 ProtRX.Rip = API.VirtualProtect;
                 ProtRX.Rcx = Text.addr;
                 ProtRX.Rdx = Text.size;
-                ProtRX.R8 = 0x20;  // PAGE_EXECUTE_READ
+                ProtRX.R8 = PAGE_EXECUTE_READ;
                 ProtRX.R9 = &ProtVal;
 
                 Awaking.Rip = API.NtSetEvent;

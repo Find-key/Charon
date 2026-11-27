@@ -7,6 +7,17 @@ typedef unsigned short uint16_t;
 typedef unsigned int uint32_t;
 typedef unsigned long long uint64_t;
 
+typedef unsigned long ULONG;
+typedef void VOID;
+typedef VOID* PVOID;
+typedef unsigned long long SIZE_T;
+typedef SIZE_T* PSIZE_T;
+
+typedef uint32_t ACCESS_MASK;
+typedef int NTSTATUS;
+typedef void* HANDLE;
+typedef HANDLE* PHANDLE;
+
 typedef enum {
     false = 0,
     true = 1
@@ -29,11 +40,25 @@ typedef struct {
     uint8_t* Buffer;
 } ANSI_STRING;
 
-typedef struct {
+typedef struct _UNICODE_STRING{
     uint16_t Length;
     uint16_t MaximumLength;
     uint16_t* Buffer;
 } UNICODE_STRING;
+
+typedef struct _CLIENT_ID {
+    void* UniqueProcess; // HANDLE: 8 字节 (x64)，存放目标进程 PID
+    void* UniqueThread;  // HANDLE: 8 字节 (x64)，存放目标线程 TID（打开进程时填 NULL）
+} CLIENT_ID,*PCLIENT_ID;
+
+typedef struct _OBJECT_ATTRIBUTES {
+    unsigned long            Length;                   // ULONG:  4 字节，结构体自身大小 (sizeof)
+    void* RootDirectory;            // HANDLE: 8 字节 (x64)，根目录句柄，按 PID 打开时填 NULL
+    struct _UNICODE_STRING* ObjectName;               // PUNICODE_STRING: 8 字节 (x64)，对象路径指针，按 PID 打开时填 NULL
+    unsigned long            Attributes;               // ULONG:  4 字节，句柄属性标志（如 OBJ_INHERIT = 0x2）
+    void* SecurityDescriptor;       // PVOID:  8 字节 (x64)，安全描述符指针，通常填 NULL
+    void* SecurityQualityOfService; // PVOID:  8 字节 (x64)，QoS 指针，通常填 NULL
+} OBJECT_ATTRIBUTES,*POBJECT_ATTRIBUTES;
 
 // 128 位浮点/向量寄存器结构 (用于保存 XMM 寄存器)
 #pragma pack(push, 16)
@@ -152,6 +177,23 @@ struct CONTEXT {
     uint64_t LastExceptionFromRip;
 };
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// 函数指针类型
 typedef void(__stdcall* WAITORTIMERCALLBACK)(
     void* Parameter,
     unsigned char TimerOrWaitFired
@@ -294,7 +336,34 @@ typedef int(__stdcall* pfnLdrLoadDll)(
     void** DllHandle
     );
 
+typedef NTSTATUS(__stdcall* pfnNtOpenProcess)(
+    PHANDLE            ProcessHandle,
+    ACCESS_MASK        DesiredAccess,
+    POBJECT_ATTRIBUTES ObjectAttributes,
+    PCLIENT_ID         ClientId
+    );
 
+typedef NTSTATUS(__stdcall* pfnNtWriteVirtualMemory)(
+    HANDLE  ProcessHandle,
+    PVOID   BaseAddress,
+    PVOID   Buffer,
+    SIZE_T  NumberOfBytesToWrite,
+    PSIZE_T NumberOfBytesWritten
+    );
+
+typedef NTSTATUS(__stdcall* pfnNtCreateThreadEx)(
+    PHANDLE            ThreadHandle,
+    ACCESS_MASK        DesiredAccess,
+    POBJECT_ATTRIBUTES ObjectAttributes,
+    HANDLE             ProcessHandle,
+    PVOID              StartRoutine,
+    PVOID              Argument,
+    ULONG              CreateFlags,
+    SIZE_T             ZeroBits,
+    SIZE_T             StackSize,
+    SIZE_T             MaximumStackSize,
+    PVOID              AttributeList     // 无需扩展属性时可直接声明为 PVOID 并传 NULL
+    );
 
 
 typedef struct {
@@ -306,6 +375,9 @@ typedef struct {
     pfnNtFreeVirtualMemory NtFreeVirtualMemory;
     pfnNtContinue NtContinue;
     pfnNtSignalAndWaitForSingleObject NtSignalAndWaitForSingleObject;
+    pfnNtOpenProcess NtOpenProcess;
+    pfnNtWriteVirtualMemory NtWriteVirtualMemory;
+    pfnNtCreateThreadEx NtCreateThreadEx;
 
     pfnVirtualProtect VirtualProtect;
 

@@ -31,6 +31,9 @@ void Init() {
 	ResolveByName(RtlExitUserThread, pNtdll);
 	ResolveByName(LdrLoadDll, pNtdll);
 	ResolveByName(LdrGetProcedureAddress, pNtdll);
+	ResolveByName(NtOpenProcess, pNtdll);
+	ResolveByName(NtWriteVirtualMemory, pNtdll);
+	ResolveByName(NtCreateThreadEx, pNtdll);
 
 	SysInit();
 }
