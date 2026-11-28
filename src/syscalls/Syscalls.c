@@ -7,96 +7,99 @@
 /**
  * @brief 初始化 Syscall 的地址
  */
-void SysInit() {
-	// ZwCompactKeys 冷僻却有用，所以选择这个
-	uint8_t* FunctionAddress = GetFuncAddrByName(pNtdll, "ZwCompactKeys");
-	for (uint32_t i = 0; i < 10*0x20; i++) {
-		if (*(uint16_t*)&FunctionAddress[i] == 0x50F && FunctionAddress[i+2] == 0xc3) {
-			SyscallAddress = &FunctionAddress[i];
-			break;
-		}
-	}
+VOID SysInit(VOID) {
+    /* ZwCompactKeys 冷僻却有用，所以选择这个 */
+    PBYTE FunctionAddress = (PBYTE)GetFuncAddrByName(pNtdll, "ZwCompactKeys");
+    if (!FunctionAddress) {
+        printf("Syscall Not Found\n");
+        return;
+    }
 
-	if (SyscallAddress == 0) {
-		printf("Sycall Not Found");
-	}
+    for (DWORD i = 0; i < 10 * 0x20; i++) {
+        if (*(PWORD)&FunctionAddress[i] == 0x050F && FunctionAddress[i + 2] == 0xC3) {
+            SyscallAddress = &FunctionAddress[i];
+            break;
+        }
+    }
+
+    if (SyscallAddress == NULL) {
+        printf("Syscall Not Found\n");
+    }
 }
-
 
 /**
  * @brief 通过字节匹配解析系统调用函数中的系统调用号（SSN）
  *
- * @param[in]  funcaddr  系统调用函数函数地址
- * @param[out]  ssn  储存解析结果的指针
+ * @param[in]   funcaddr  系统调用函数地址
+ * @param[out]  ssn       储存解析结果的指针
  *
- * @return bool  成功返回 1，失败返回 0
+ * @return bool  成功返回 true，失败返回 false
  */
-bool GetSSN(uint8_t* funcaddr, uint16_t* ssn) {
-	
-	if (!MatchSSN(funcaddr, ssn)) {
-		if (!CalculateSSN(funcaddr, ssn)) {
-			return false;
-		}
-	}
+bool GetSSN(PVOID funcaddr, PWORD ssn) {
+    if (!MatchSSN(funcaddr, ssn)) {
+        if (!CalculateSSN(funcaddr, ssn)) {
+            return false;
+        }
+    }
 
-	return true;
+    return true;
 }
-
 
 /**
  * @brief 通过字节匹配解析系统调用函数中的系统调用号（SSN）
  *
- * @param[in]  funcaddr  系统调用函数函数地址
- * @param[out]  ssn  储存解析结果的指针
+ * @param[in]   funcaddr  系统调用函数地址
+ * @param[out]  ssn       储存解析结果的指针
  *
- * @return bool  成功返回 1，失败返回 0
+ * @return bool  成功返回 true，失败返回 false
  */
-bool MatchSSN(uint8_t* funcaddr, uint16_t* ssn) {
-	for (uint32_t i = 0; i < 32-7 && funcaddr[i] != 0xc3; i++) {
+bool MatchSSN(PVOID funcaddr, PWORD ssn) {
+    PBYTE addr = (PBYTE)funcaddr;
+    for (DWORD i = 0; i < 32 - 7 && addr[i] != 0xC3; i++) {
+        /*
+         * MOV R10, RCX
+         * MOV EAX, <syscall>
+         */
+        if (addr[i] == 0x4C &&
+            addr[i + 1] == 0x8B &&
+            addr[i + 2] == 0xD1 &&
+            addr[i + 3] == 0xB8 &&
+            addr[i + 6] == 0x00 &&
+            addr[i + 7] == 0x00) {
+            WORD high = addr[i + 5];
+            WORD low = addr[i + 4];
+            *ssn = (WORD)((high << 8) | low);
+            return true;
+        }
+    }
 
-		//    MOV R10, RCX
-		//    MOV RCX, <syscall>	
-		if (funcaddr[i] == 0x4c
-			&& funcaddr[i+1] == 0x8b
-			&& funcaddr[i+2] == 0xd1
-			&& funcaddr[i+3] == 0xb8
-			&& funcaddr[i+6] == 0x00
-			&& funcaddr[i+7] == 0x00) {
-			uint16_t high = funcaddr[i+5];
-			uint16_t low = funcaddr[i+4];
-			*ssn = (high << 8) | low;
-			return true;
-		}
-	}
-
-	return false;
+    return false;
 }
-
-
 
 /**
  * @brief 通过寻找未被 hook 的系统调用函数间接获得系统调用号（SSN）
  *
- * @param[in]  funcaddr  系统调用函数函数地址
- * @param[out]  ssn  储存解析结果的指针
+ * @param[in]   funcaddr  系统调用函数地址
+ * @param[out]  ssn       储存解析结果的指针
  *
- * @return bool  成功返回 1，失败返回 0
+ * @return bool  成功返回 true，失败返回 false
  */
-bool CalculateSSN(uint8_t* funcaddr, uint16_t* ssn) {
-	uint16_t Result = 0;
-	for (uint8_t i = 0; i < 200; i++) {
-		uint8_t* Address = funcaddr - 32 * i;
-		if (MatchSSN(Address, &Result)) {
-			*ssn = Result + i;
-			return true;
-		}
+bool CalculateSSN(PVOID funcaddr, PWORD ssn) {
+    PBYTE base = (PBYTE)funcaddr;
+    WORD Result = 0;
+    for (BYTE i = 0; i < 200; i++) {
+        PBYTE Address = base - 32 * i;
+        if (MatchSSN(Address, &Result)) {
+            *ssn = Result + i;
+            return true;
+        }
 
-		Address = funcaddr + 32 * i;
-		if (MatchSSN(Address, &Result)) {
-			*ssn = Result - i;
-			return true;
-		}
-	}
+        Address = base + 32 * i;
+        if (MatchSSN(Address, &Result)) {
+            *ssn = Result - i;
+            return true;
+        }
+    }
 
-	return false;
+    return false;
 }

@@ -1,69 +1,67 @@
 #include "NativeUtils.h"
 
-bool CmpStrsIgnCase(const char* str1, const char* str2) {
-	uint32_t i = 0;
-	for (;; i++) {
-		char a = str1[i];
-		if ('a' <= a && a <= 'z') {
-			a -= 32;
-		}
+bool CmpStrsIgnCase(PCSTR str1, PCSTR str2) {
+    DWORD i = 0;
+    for (;; i++) {
+        CHAR a = str1[i];
+        if ('a' <= a && a <= 'z') {
+            a -= 32;
+        }
 
-		char b = str2[i];
-		if ('a' <= b && b <= 'z') {
-			b -= 32;
-		}
+        CHAR b = str2[i];
+        if ('a' <= b && b <= 'z') {
+            b -= 32;
+        }
 
-		if (a != b) {
-			return false;
-		}
+        if (a != b) {
+            return false;
+        }
 
-		if (a == 0) {
-			return true;
-		}
-	}
+        if (a == 0) {
+            return true;
+        }
+    }
 }
 
+bool CmpStrAndUniIgnCase(PCSTR str, PCWSTR uni) {
+    DWORD i = 0;
+    for (;; i++) {
+        CHAR a = str[i];
+        if ('a' <= a && a <= 'z') {
+            a -= 32;
+        }
 
-bool CmpStrAndUniIgnCase(const char* str, const short* uni) {
-	uint32_t i = 0;
-	for (;; i++) {
-		char a = str[i];
-		if ('a' <= a && a <= 'z') {
-			a -= 32;
-		}
+        WCHAR b = uni[i];
+        if (L'a' <= b && b <= L'z') {
+            b -= 32;
+        }
 
-		short b = uni[i];
-		if ('a' <= b && b <= 'z') {
-			b -= 32;
-		}
+        if ((WCHAR)(BYTE)a != b) {
+            return false;
+        }
 
-		if (a != b) {
-			return false;
-		}
-
-		if (a == 0) {
-			return true;
-		}
-	}
+        if (a == 0) {
+            return true;
+        }
+    }
 }
 
-uint64_t Hash(const char* str) {
-	uint64_t hash = 5381;
-	
-	for (uint32_t i = 0 ; str[i] != '\0' ; i++) {
-		hash = ((hash << 5) + hash) + str[i];
-	}
+DWORD64 Hash(PCSTR str) {
+    DWORD64 hash = 5381;
 
-	return hash;
+    for (DWORD i = 0; str[i] != '\0'; i++) {
+        hash = ((hash << 5) + hash) + (BYTE)str[i];
+    }
+
+    return hash;
 }
 
+DWORD64 HashUni(PCWSTR str) {
+    DWORD64 hash = 5381;
 
-uint64_t HashUni(const short* str) {
-	uint64_t hash = 5381;
+    for (DWORD i = 0; str[i] != L'\0'; i++) {
+        hash = ((hash << 5) + hash) + str[i];
+    }
 
-	for (uint32_t i = 0; str[i] != '\0'; i++) {
-		hash = ((hash << 5) + hash) + str[i];
-	}
-
-	return hash;
+    return hash;
 }

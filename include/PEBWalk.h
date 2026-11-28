@@ -1,15 +1,16 @@
 #pragma once
+
 #include "Common.h"
 
-typedef struct {
-	uint8_t* addr;
-	uint32_t size;
+typedef struct _SectionInfo {
+    PBYTE addr;
+    DWORD size;
 } SectionInfo;
 
-void PLIInit();
-uint8_t* GetDLLBaseAddrByName(const char* dllname);
-uint8_t* GetDLLBaseAddrByHash(uint64_t hash);
-uint8_t* GetFuncAddrByName(uint8_t* dll, const char* funcname);
-uint8_t* GetFuncAddrByHash(uint8_t* dll, uint64_t hash);
-uint8_t* GetFuncAddrByOrdinal(uint8_t* dll, uint32_t ordinal);
-bool GetSectionAddrByName(uint8_t* img, const char* name, SectionInfo* sec);
+VOID    PLIInit(VOID);
+HMODULE GetDLLBaseAddrByName(PCSTR dllname);
+HMODULE GetDLLBaseAddrByHash(DWORD64 hash);
+PVOID   GetFuncAddrByName(HMODULE dll, PCSTR funcname);
+PVOID   GetFuncAddrByHash(HMODULE dll, DWORD64 hash);
+PVOID   GetFuncAddrByOrdinal(HMODULE dll, ULONG ordinal);
+bool    GetSectionAddrByName(PVOID img, PCSTR name, SectionInfo* sec);

@@ -3,139 +3,111 @@
 #include "Memory.h"
 #include "Globals.h"
 
-char g_Key[16] = {
-    0x55,0x55,0x55,0x55, 0x55,0x55,0x55,0x55,
-    0x55,0x55,0x55,0x55, 0x55,0x55,0x55,0x55
+static BYTE g_Key[16] = {
+    0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55,
+    0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55
 };
-USTRING key = { 16, 16, (uint8_t*)g_Key };
+static USTRING key = { 16, 16, g_Key };
 
-
-static uint16_t g_Advapi32[] = {
-    'a','d','v','a','p','i','3','2','.','d','l','l', 0
-};
-UNICODE_STRING us = { 24, 26, g_Advapi32 };
-
-typedef int (__stdcall* pfnSystemFunction032)(
-    USTRING* Data,
-    USTRING* Key
-);
-pfnSystemFunction032 pSystemFunction032 = 0;
-
-bool EventSet(void* event) {
-    if (!API.NtSetEvent(event, 0)) {
-        return true;
-    }
-
-    return false;
+static VOID NTAPI EventSet(PVOID Parameter, BOOLEAN TimerOrWaitFired) {
+    (VOID)TimerOrWaitFired;
+    API.NtSetEvent(Parameter, NULL);
 }
 
-// 设定事件，用于等待保证运行顺序
-void* EvtWait = 0;
-void* EvtAwake = 0;
+/* 设定事件，用于等待保证运行顺序 */
+static HANDLE EvtWait = NULL;
+static HANDLE EvtAwake = NULL;
 
-
-void SleepObf(uint32_t time) {
+VOID SleepObf(DWORD time) {
     if (time < 100) {
         return;
     }
 
-    if (!pAdvapi32) {
-        API.LdrLoadDll(0, 0, &us, (void**)&pAdvapi32);
-    }
+    CONTEXT OriginCtx = { 0 };
+    CONTEXT ProtRW = { 0 };
+    CONTEXT Encode = { 0 };
+    CONTEXT ToSleep = { 0 };
+    CONTEXT Decode = { 0 };
+    CONTEXT ProtRX = { 0 };
+    CONTEXT Awaking = { 0 };
 
-    if (!pSystemFunction032) {
-        char name[] = "SystemFunction032";
-        ANSI_STRING u = { 18, 19, (uint8_t*)name };
+    /* 创建 Timer 队列 */
+    HANDLE hTimerQueue = NULL;
+    if (NT_SUCCESS(API.RtlCreateTimerQueue(&hTimerQueue))) {
+        if (NT_SUCCESS(API.NtCreateEvent(&EvtWait, 0x1F0003, NULL, NotificationEvent, FALSE)) &&
+            NT_SUCCESS(API.NtCreateEvent(&EvtAwake, 0x1F0003, NULL, NotificationEvent, FALSE))) {
+            HANDLE hTimer[8] = { 0 };
+            if (NT_SUCCESS(API.RtlCreateTimer(hTimerQueue, &hTimer[0], (WAITORTIMERCALLBACK)(PVOID)API.RtlCaptureContext, &OriginCtx, 0, 0, 0x00000020))) {
 
-        API.LdrGetProcedureAddress(pAdvapi32, &u, 0, (void**)&pSystemFunction032);
-    }
+                API.RtlCreateTimer(hTimerQueue, &hTimer[1], EventSet, EvtWait, 50, 0, 0x0000000C);
 
-    struct CONTEXT OriginCtx = { 0 };
-    struct CONTEXT ProtRW = { 0 };
-    struct CONTEXT Encode = { 0 };
-    struct CONTEXT ToSleep = { 0 };
-    struct CONTEXT Decode = { 0 };
-    struct CONTEXT ProtRX = { 0 };
-    struct CONTEXT Awaking = { 0 };
-
-    // 创建 Timer 队列
-    void* hTimerQueue;
-    if (API.RtlCreateTimerQueue(&hTimerQueue) >= 0 ) {
-        if (API.NtCreateEvent(&EvtWait, 0x1F0003, 0, NotificationEvent, false) >= 0 &&
-            API.NtCreateEvent(&EvtAwake, 0x1F0003, 0, NotificationEvent, false) >= 0
-        ) {
-            void* hTimer[8] = { 0 };
-            if (API.RtlCreateTimer(hTimerQueue , &hTimer[0], (WAITORTIMERCALLBACK)API.RtlCaptureContext, (void*)&OriginCtx, 0, 0, 0x00000020) >= 0) {
-                
-                API.RtlCreateTimer(hTimerQueue, &hTimer[1], (WAITORTIMERCALLBACK)EventSet, EvtWait, 50, 0, 0x000000C);
-
-                API.WaitForSingleObjectEx(EvtWait, 0xFFFFFFFF, false);
+                API.WaitForSingleObjectEx(EvtWait, 0xFFFFFFFF, FALSE);
 
                 OriginCtx.Rsp -= 8;
 
-                // 开始布置睡眠混淆
-                MemCopy(&ProtRW, &OriginCtx, sizeof(struct CONTEXT));
-                MemCopy(&Encode, &OriginCtx, sizeof(struct CONTEXT));
-                MemCopy(&ToSleep, &OriginCtx, sizeof(struct CONTEXT));
-                MemCopy(&Decode, &OriginCtx, sizeof(struct CONTEXT));
-                MemCopy(&ProtRX, &OriginCtx, sizeof(struct CONTEXT));
-                MemCopy(&Awaking, &OriginCtx, sizeof(struct CONTEXT));
+                /* 开始布置睡眠混淆 */
+                MemCopy(&ProtRW, &OriginCtx, sizeof(CONTEXT));
+                MemCopy(&Encode, &OriginCtx, sizeof(CONTEXT));
+                MemCopy(&ToSleep, &OriginCtx, sizeof(CONTEXT));
+                MemCopy(&Decode, &OriginCtx, sizeof(CONTEXT));
+                MemCopy(&ProtRX, &OriginCtx, sizeof(CONTEXT));
+                MemCopy(&Awaking, &OriginCtx, sizeof(CONTEXT));
 
-                uint64_t ProtVal = 0;
-                ProtRW.Rip = (uint64_t)API.VirtualProtect;
-                ProtRW.Rcx = (uint64_t)Text.addr;
+                DWORD ProtVal = 0;
+                ProtRW.Rip = (DWORD64)API.VirtualProtect;
+                ProtRW.Rcx = (DWORD64)Text.addr;
                 ProtRW.Rdx = Text.size;
                 ProtRW.R8 = PAGE_READWRITE;
-                ProtRW.R9 = (uint64_t)&ProtVal;
+                ProtRW.R9 = (DWORD64)&ProtVal;
 
                 USTRING t = { Text.size, Text.size, Text.addr };
 
-                Encode.Rip = (uint64_t)pSystemFunction032;
-                Encode.Rcx = (uint64_t)&t;
-                Encode.Rdx = (uint64_t)&key;
+                Encode.Rip = (DWORD64)API.SystemFunction032;
+                Encode.Rcx = (DWORD64)&t;
+                Encode.Rdx = (DWORD64)&key;
 
-                ToSleep.Rip = (uint64_t)API.WaitForSingleObjectEx;
-                ToSleep.Rcx = (uint64_t)-1;
+                ToSleep.Rip = (DWORD64)API.WaitForSingleObjectEx;
+                ToSleep.Rcx = (DWORD64)(LONG_PTR)-1;
                 ToSleep.Rdx = time;
-                ToSleep.R8 = false;
+                ToSleep.R8 = FALSE;
 
-                Decode.Rip = (uint64_t)pSystemFunction032;
-                Decode.Rcx = (uint64_t)&t;
-                Decode.Rdx = (uint64_t)&key;
+                Decode.Rip = (DWORD64)API.SystemFunction032;
+                Decode.Rcx = (DWORD64)&t;
+                Decode.Rdx = (DWORD64)&key;
 
-                ProtRX.Rip = (uint64_t)API.VirtualProtect;
-                ProtRX.Rcx = (uint64_t)Text.addr;
+                ProtRX.Rip = (DWORD64)API.VirtualProtect;
+                ProtRX.Rcx = (DWORD64)Text.addr;
                 ProtRX.Rdx = Text.size;
                 ProtRX.R8 = PAGE_EXECUTE_READ;
-                ProtRX.R9 = (uint64_t)&ProtVal;
+                ProtRX.R9 = (DWORD64)&ProtVal;
 
-                Awaking.Rip = (uint64_t)API.NtSetEvent;
-                Awaking.Rcx = (uint64_t)EvtAwake;
+                Awaking.Rip = (DWORD64)API.NtSetEvent;
+                Awaking.Rcx = (DWORD64)EvtAwake;
                 Awaking.Rdx = 0;
 
-                // 使用 NtContinue 来触发各种任务
-                API.RtlCreateTimer(hTimerQueue, &hTimer[2], (WAITORTIMERCALLBACK)API.NtContinue, &ProtRW, 100, 0, 0x00000020);
-                API.RtlCreateTimer(hTimerQueue, &hTimer[3], (WAITORTIMERCALLBACK)API.NtContinue, &Encode, 200, 0, 0x00000020);
-                API.RtlCreateTimer(hTimerQueue, &hTimer[4], (WAITORTIMERCALLBACK)API.NtContinue, &ToSleep, 300, 0, 0x00000020);
-                API.RtlCreateTimer(hTimerQueue, &hTimer[5], (WAITORTIMERCALLBACK)API.NtContinue, &Decode, 400, 0, 0x00000020);
-                API.RtlCreateTimer(hTimerQueue, &hTimer[6], (WAITORTIMERCALLBACK)API.NtContinue, &ProtRX, 500, 0, 0x00000020);
-                API.RtlCreateTimer(hTimerQueue, &hTimer[7], (WAITORTIMERCALLBACK)API.NtContinue, &Awaking, 600, 0, 0x00000020);
+                /* 使用 NtContinue 来触发各种任务 */
+                API.RtlCreateTimer(hTimerQueue, &hTimer[2], (WAITORTIMERCALLBACK)(PVOID)API.NtContinue, &ProtRW, 100, 0, 0x00000020);
+                API.RtlCreateTimer(hTimerQueue, &hTimer[3], (WAITORTIMERCALLBACK)(PVOID)API.NtContinue, &Encode, 200, 0, 0x00000020);
+                API.RtlCreateTimer(hTimerQueue, &hTimer[4], (WAITORTIMERCALLBACK)(PVOID)API.NtContinue, &ToSleep, 300, 0, 0x00000020);
+                API.RtlCreateTimer(hTimerQueue, &hTimer[5], (WAITORTIMERCALLBACK)(PVOID)API.NtContinue, &Decode, 400, 0, 0x00000020);
+                API.RtlCreateTimer(hTimerQueue, &hTimer[6], (WAITORTIMERCALLBACK)(PVOID)API.NtContinue, &ProtRX, 500, 0, 0x00000020);
+                API.RtlCreateTimer(hTimerQueue, &hTimer[7], (WAITORTIMERCALLBACK)(PVOID)API.NtContinue, &Awaking, 600, 0, 0x00000020);
 
-                // 等待任务完成
-                API.WaitForSingleObjectEx(EvtAwake, 0xFFFFFFFF, false);
+                /* 等待任务完成 */
+                API.WaitForSingleObjectEx(EvtAwake, 0xFFFFFFFF, FALSE);
             }
             if (EvtWait) {
                 API.NtClose(EvtWait);
-                EvtWait = 0;
+                EvtWait = NULL;
             }
             if (EvtAwake) {
                 API.NtClose(EvtAwake);
-                EvtAwake = 0;
+                EvtAwake = NULL;
             }
         }
         if (hTimerQueue) {
-            API.RtlDeleteTimerQueueEx(hTimerQueue, (void*)(uint64_t)-1);
-            hTimerQueue = 0;
+            API.RtlDeleteTimerQueueEx(hTimerQueue, (HANDLE)(LONG_PTR)-1);
+            hTimerQueue = NULL;
         }
     }
 }

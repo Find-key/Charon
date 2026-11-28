@@ -1,0 +1,186 @@
+/*
+ * 动态 API 清单（单一数据源 / X-Macro）
+ *
+ * 格式：API_ENTRY(所属模块, 返回类型, 调用约定, 函数名, (参数列表))
+ *
+ * 新增 API 只需在此文件按 Windows/WDK 文档添加一条记录，
+ * WinApi.h 与 ApiResolve.c 会自动生成对应的 typedef、WIN_API 成员及解析条目。
+ */
+
+#ifndef API_ENTRY
+#error "Define API_ENTRY(mod, ret, cc, name, args) before including ApiTable.def"
+#endif
+
+/* ==================== kernel32.dll ==================== */
+API_ENTRY(MOD_KERNEL32, HANDLE, WINAPI, CreateTimerQueue, (VOID))
+
+API_ENTRY(MOD_KERNEL32, BOOL, WINAPI, CreateTimerQueueTimer, (
+    PHANDLE             phNewTimer,
+    HANDLE              TimerQueue,
+    WAITORTIMERCALLBACK Callback,
+    PVOID               Parameter,
+    DWORD               DueTime,
+    DWORD               Period,
+    ULONG               Flags
+))
+
+API_ENTRY(MOD_KERNEL32, BOOL, WINAPI, DeleteTimerQueueTimer, (
+    HANDLE TimerQueue,
+    HANDLE Timer,
+    HANDLE CompletionEvent
+))
+
+API_ENTRY(MOD_KERNEL32, BOOL, WINAPI, DeleteTimerQueue, (
+    HANDLE TimerQueue
+))
+
+API_ENTRY(MOD_KERNEL32, DWORD, WINAPI, WaitForSingleObjectEx, (
+    HANDLE hHandle,
+    DWORD  dwMilliseconds,
+    BOOL   bAlertable
+))
+
+API_ENTRY(MOD_KERNEL32, BOOL, WINAPI, VirtualProtect, (
+    LPVOID lpAddress,
+    SIZE_T dwSize,
+    DWORD  flNewProtect,
+    PDWORD lpflOldProtect
+))
+
+API_ENTRY(MOD_KERNEL32, VOID, WINAPI, Sleep, (
+    DWORD dwMilliseconds
+))
+
+/* ==================== ntdll.dll ==================== */
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtCreateEvent, (
+    PHANDLE            EventHandle,
+    ACCESS_MASK        DesiredAccess,
+    POBJECT_ATTRIBUTES ObjectAttributes,
+    EVENT_TYPE         EventType,
+    BOOLEAN            InitialState
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtSetEvent, (
+    HANDLE EventHandle,
+    PLONG  PreviousState
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtClose, (
+    HANDLE Handle
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtAllocateVirtualMemory, (
+    HANDLE    ProcessHandle,
+    PVOID*    BaseAddress,
+    ULONG_PTR ZeroBits,
+    PSIZE_T   RegionSize,
+    ULONG     AllocationType,
+    ULONG     Protect
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtProtectVirtualMemory, (
+    HANDLE  ProcessHandle,
+    PVOID*  BaseAddress,
+    PSIZE_T RegionSize,
+    ULONG   NewProtect,
+    PULONG  OldProtect
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtFreeVirtualMemory, (
+    HANDLE  ProcessHandle,
+    PVOID*  BaseAddress,
+    PSIZE_T RegionSize,
+    ULONG   FreeType
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtContinue, (
+    PCONTEXT ContextRecord,
+    BOOLEAN  TestAlert
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtSignalAndWaitForSingleObject, (
+    HANDLE         SignalHandle,
+    HANDLE         WaitHandle,
+    BOOLEAN        Alertable,
+    PLARGE_INTEGER Timeout
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtOpenProcess, (
+    PHANDLE            ProcessHandle,
+    ACCESS_MASK        DesiredAccess,
+    POBJECT_ATTRIBUTES ObjectAttributes,
+    PCLIENT_ID         ClientId
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtWriteVirtualMemory, (
+    HANDLE  ProcessHandle,
+    PVOID   BaseAddress,
+    PVOID   Buffer,
+    SIZE_T  NumberOfBytesToWrite,
+    PSIZE_T NumberOfBytesWritten
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtCreateThreadEx, (
+    PHANDLE            ThreadHandle,
+    ACCESS_MASK        DesiredAccess,
+    POBJECT_ATTRIBUTES ObjectAttributes,
+    HANDLE             ProcessHandle,
+    PVOID              StartRoutine,
+    PVOID              Argument,
+    ULONG              CreateFlags,
+    SIZE_T             ZeroBits,
+    SIZE_T             StackSize,
+    SIZE_T             MaximumStackSize,
+    PVOID              AttributeList
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, LdrLoadDll, (
+    PWSTR           PathToFile,
+    PULONG          DllCharacteristics,
+    PUNICODE_STRING DllName,
+    PVOID*          DllHandle
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, LdrGetProcedureAddress, (
+    PVOID        DllHandle,
+    PANSI_STRING ProcedureName,
+    ULONG        ProcedureNumber,
+    PVOID*       ProcedureAddress
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, RtlCreateTimerQueue, (
+    PHANDLE TimerQueueHandle
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, RtlCreateTimer, (
+    HANDLE              TimerQueueHandle,
+    PHANDLE             Handle,
+    WAITORTIMERCALLBACK Function,
+    PVOID               Context,
+    ULONG               DueTime,
+    ULONG               Period,
+    ULONG               Flags
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, RtlDeleteTimerQueue, (
+    HANDLE TimerQueueHandle
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, RtlDeleteTimerQueueEx, (
+    HANDLE TimerQueueHandle,
+    HANDLE CompletionEvent
+))
+
+API_ENTRY(MOD_NTDLL, VOID, NTAPI, RtlCaptureContext, (
+    PCONTEXT ContextRecord
+))
+
+API_ENTRY(MOD_NTDLL, VOID, NTAPI, RtlExitUserThread, (
+    NTSTATUS ExitStatus
+))
+
+/* ==================== advapi32.dll ==================== */
+API_ENTRY(MOD_ADVAPI32, NTSTATUS, NTAPI, SystemFunction032, (
+    PUSTRING Data,
+    PUSTRING Key
+))

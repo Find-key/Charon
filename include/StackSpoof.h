@@ -1,18 +1,19 @@
 #pragma once
-#include "Types.h"
 
-typedef struct{
-	uint8_t NumberOfParameter;	// 有效参数个数
-	uint64_t Par[6];			// 参数，用数组储存
+#include "WinTypes.h"
+
+typedef struct _Parameter {
+    BYTE      NumberOfParameter; /* 有效参数个数 */
+    ULONG_PTR Par[6];            /* 参数，用数组储存 */
 } Parameter;
 
-typedef uint64_t(*func0)();
-typedef uint64_t(*func1)(uint64_t p1);
-typedef uint64_t(*func2)(uint64_t p1, uint64_t p2);
-typedef uint64_t(*func3)(uint64_t p1, uint64_t p2, uint64_t p3);
-typedef uint64_t(*func4)(uint64_t p1, uint64_t p2, uint64_t p3, uint64_t p4);
-typedef uint64_t(*func5)(uint64_t p1, uint64_t p2, uint64_t p3, uint64_t p4, uint64_t p5);
-typedef uint64_t(*func6)(uint64_t p1, uint64_t p2, uint64_t p3, uint64_t p4, uint64_t p5, uint64_t p6);
+typedef ULONG_PTR (*func0)(VOID);
+typedef ULONG_PTR (*func1)(ULONG_PTR p1);
+typedef ULONG_PTR (*func2)(ULONG_PTR p1, ULONG_PTR p2);
+typedef ULONG_PTR (*func3)(ULONG_PTR p1, ULONG_PTR p2, ULONG_PTR p3);
+typedef ULONG_PTR (*func4)(ULONG_PTR p1, ULONG_PTR p2, ULONG_PTR p3, ULONG_PTR p4);
+typedef ULONG_PTR (*func5)(ULONG_PTR p1, ULONG_PTR p2, ULONG_PTR p3, ULONG_PTR p4, ULONG_PTR p5);
+typedef ULONG_PTR (*func6)(ULONG_PTR p1, ULONG_PTR p2, ULONG_PTR p3, ULONG_PTR p4, ULONG_PTR p5, ULONG_PTR p6);
 
-uint64_t ShadowCall(uint8_t* func, Parameter* para);
-void* InitSpoofGadget(void);
+ULONG_PTR ShadowCall(PVOID func, Parameter* para);
+PVOID     InitSpoofGadget(VOID);

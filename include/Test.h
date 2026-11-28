@@ -1,3 +1,5 @@
 #pragma once
 
-int Test();
+#include "WinTypes.h"
+
+int Test(VOID);
