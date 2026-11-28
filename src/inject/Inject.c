@@ -1,6 +1,14 @@
 #include "Inject.h"
 #include "Globals.h"
 
+/**
+ * @brief 通过 NT 进程/内存/线程原语向目标进程写入负载并创建远程线程
+ *
+ * @param[in]  pid  目标进程 PID
+ * @param[in]  sc   负载描述结构指针
+ *
+ * @return bool  成功创建远程线程返回 true，否则返回 false
+ */
 bool RemoteThreadInject(DWORD pid, ShellCode* sc) {
     if (!pid || !sc || !sc->len) {
         return false;

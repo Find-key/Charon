@@ -12,6 +12,8 @@
 #endif
 
 /* ==================== kernel32.dll ==================== */
+
+/* Timer 队列管理 */
 API_ENTRY(MOD_KERNEL32, HANDLE, WINAPI, CreateTimerQueue, (VOID))
 
 API_ENTRY(MOD_KERNEL32, BOOL, WINAPI, CreateTimerQueueTimer, (
@@ -34,6 +36,7 @@ API_ENTRY(MOD_KERNEL32, BOOL, WINAPI, DeleteTimerQueue, (
     HANDLE TimerQueue
 ))
 
+/* 同步等待与虚拟内存保护 */
 API_ENTRY(MOD_KERNEL32, DWORD, WINAPI, WaitForSingleObjectEx, (
     HANDLE hHandle,
     DWORD  dwMilliseconds,
@@ -52,6 +55,8 @@ API_ENTRY(MOD_KERNEL32, VOID, WINAPI, Sleep, (
 ))
 
 /* ==================== ntdll.dll ==================== */
+
+/* 内核事件与句柄管理 */
 API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtCreateEvent, (
     PHANDLE            EventHandle,
     ACCESS_MASK        DesiredAccess,
@@ -69,6 +74,7 @@ API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtClose, (
     HANDLE Handle
 ))
 
+/* 虚拟内存与进程/线程操作 */
 API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtAllocateVirtualMemory, (
     HANDLE    ProcessHandle,
     PVOID*    BaseAddress,
@@ -134,6 +140,7 @@ API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtCreateThreadEx, (
     PVOID              AttributeList
 ))
 
+/* 动态模块加载与导出解析 */
 API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, LdrLoadDll, (
     PWSTR           PathToFile,
     PULONG          DllCharacteristics,
@@ -148,6 +155,7 @@ API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, LdrGetProcedureAddress, (
     PVOID*       ProcedureAddress
 ))
 
+/* NT 计时器与上下文捕获 */
 API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, RtlCreateTimerQueue, (
     PHANDLE TimerQueueHandle
 ))
@@ -180,6 +188,8 @@ API_ENTRY(MOD_NTDLL, VOID, NTAPI, RtlExitUserThread, (
 ))
 
 /* ==================== advapi32.dll ==================== */
+
+/* RC4 加密（用于 SleepObf .text 节混淆） */
 API_ENTRY(MOD_ADVAPI32, NTSTATUS, NTAPI, SystemFunction032, (
     PUSTRING Data,
     PUSTRING Key

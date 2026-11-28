@@ -2,12 +2,285 @@
 #include "Globals.h"
 #include "NativeUtils.h"
 
+#define CHARON_MAX_FORWARD_DEPTH 16
+#define CHARON_MAX_DLL_NAME      260
+
+typedef struct _EAT_INFO {
+    PBYTE  Base;
+    DWORD  EatRva;
+    DWORD  EatSize;
+    DWORD  OrdinalBase;
+    DWORD  NumberOfFunctions;
+    DWORD  NumberOfNames;
+    PDWORD AddressOfFunctions;
+    PDWORD AddressOfNames;
+    PWORD  AddressOfNameOrdinals;
+} EAT_INFO;
+
 static PBYTE PEBAddress = NULL;
 static PBYTE LdrAddress = NULL;
 static PBYTE InLoadOrderListHead = NULL;
 
+static PVOID GetFuncAddrByNameImpl(HMODULE dll, PCSTR funcname, DWORD depth);
+static PVOID GetFuncAddrByOrdinalImpl(HMODULE dll, ULONG ordinal, DWORD depth);
+
 /**
- * @brief 获取 PE/DLL 的指定节的地址
+ * @brief 提取 DLL 导出目录（EAT）的关键表指针与边界信息
+ */
+static bool GetEatInfo(HMODULE dll, EAT_INFO* eat) {
+    if (!dll || !eat) {
+        return false;
+    }
+
+    PBYTE base = (PBYTE)dll;
+    if (*(PWORD)base != 0x5A4D) {
+        return false;
+    }
+
+    PBYTE ntHeader = *(PDWORD)(base + 0x3C) + base;
+    if (*(PDWORD)ntHeader != 0x00004550) {
+        return false;
+    }
+
+    DWORD eatRva = *(PDWORD)(ntHeader + 0x88);
+    DWORD eatSize = *(PDWORD)(ntHeader + 0x8C);
+    if (!eatRva || !eatSize) {
+        return false;
+    }
+
+    PBYTE eatAddr = base + eatRva;
+    DWORD funcsRva = *(PDWORD)(eatAddr + 0x1C);
+    if (!funcsRva) {
+        return false;
+    }
+
+    DWORD namesRva = *(PDWORD)(eatAddr + 0x20);
+    DWORD ordinalsRva = *(PDWORD)(eatAddr + 0x24);
+
+    eat->Base = base;
+    eat->EatRva = eatRva;
+    eat->EatSize = eatSize;
+    eat->OrdinalBase = *(PDWORD)(eatAddr + 0x10);
+    eat->NumberOfFunctions = *(PDWORD)(eatAddr + 0x14);
+    eat->NumberOfNames = *(PDWORD)(eatAddr + 0x18);
+    eat->AddressOfFunctions = (PDWORD)(funcsRva + base);
+    eat->AddressOfNames = namesRva ? (PDWORD)(namesRva + base) : NULL;
+    eat->AddressOfNameOrdinals = ordinalsRva ? (PWORD)(ordinalsRva + base) : NULL;
+    return true;
+}
+
+/**
+ * @brief 获取 LdrLoadDll 函数地址（优先复用全局 API 表，未初始化时从 ntdll 解析）
+ */
+static pfnLdrLoadDll GetLdrLoadDll(VOID) {
+    if (API.LdrLoadDll) {
+        return API.LdrLoadDll;
+    }
+
+    HMODULE ntdll = pNtdll ? pNtdll : GetDLLBaseAddrByName("ntdll.dll");
+    if (!ntdll) {
+        return NULL;
+    }
+
+    /* 限制转发深度，防止在 LdrLoadDll 解析路径上触发重入 */
+    return (pfnLdrLoadDll)GetFuncAddrByNameImpl(ntdll, "LdrLoadDll", CHARON_MAX_FORWARD_DEPTH);
+}
+
+/**
+ * @brief 按需加载转发目标 DLL（兼容未加载 DLL 与 API Set 虚拟模块）
+ */
+static HMODULE LoadForwardedDll(PCWSTR dllNameW, USHORT charLen) {
+    pfnLdrLoadDll ldrLoadDll = GetLdrLoadDll();
+    if (!ldrLoadDll || !dllNameW || charLen == 0) {
+        return NULL;
+    }
+
+    UNICODE_STRING dllUnicode = {
+        (USHORT)(charLen * sizeof(WCHAR)),
+        (USHORT)((charLen + 1) * sizeof(WCHAR)),
+        (PWSTR)dllNameW
+    };
+
+    HMODULE targetDll = NULL;
+    if (NT_SUCCESS(ldrLoadDll(NULL, NULL, &dllUnicode, (PVOID*)&targetDll))) {
+        return targetDll;
+    }
+
+    return NULL;
+}
+
+/**
+ * @brief 解析 "#<Ordinal>" 中的十进制序号
+ */
+static bool ParseOrdinalStr(PCSTR str, PULONG ordinal) {
+    if (!str || str[0] == '\0' || !ordinal) {
+        return false;
+    }
+
+    ULONG val = 0;
+    for (DWORD i = 0; str[i] != '\0'; i++) {
+        CHAR ch = str[i];
+        if (ch < '0' || ch > '9') {
+            return false;
+        }
+
+        val = val * 10 + (ULONG)(ch - '0');
+        if (val > 0xFFFF) {
+            return false;
+        }
+    }
+
+    if (val == 0) {
+        return false;
+    }
+
+    *ordinal = val;
+    return true;
+}
+
+/**
+ * @brief 解析 EAT 中的导出转发字符串（支持链式转发、API Set 与序号转发）
+ */
+static PVOID ResolveForwarder(PCSTR forwarder, DWORD depth) {
+    if (!forwarder || depth >= CHARON_MAX_FORWARD_DEPTH) {
+        return NULL;
+    }
+
+    /* 转发字符串格式为 "<Module>.<Export>" 或 "<Module>.#<Ordinal>" */
+    DWORD dotIdx = 0;
+    bool  foundDot = false;
+    for (DWORD i = 0; forwarder[i] != '\0'; i++) {
+        if (forwarder[i] == '.') {
+            dotIdx = i;
+            foundDot = true;
+        }
+    }
+
+    if (!foundDot || dotIdx == 0) {
+        return NULL;
+    }
+
+    PCSTR target = forwarder + dotIdx + 1;
+    if (target[0] == '\0') {
+        return NULL;
+    }
+
+    /* 若模块名不含扩展名分隔符，按 PE 规则补全 ".dll" */
+    bool hasModuleExt = false;
+    for (DWORD i = 0; i < dotIdx; i++) {
+        if (forwarder[i] == '.') {
+            hasModuleExt = true;
+            break;
+        }
+    }
+
+    SIZE_T extraLen = hasModuleExt ? 0 : 4;
+    if ((SIZE_T)dotIdx + extraLen + 1 > CHARON_MAX_DLL_NAME) {
+        return NULL;
+    }
+
+    CHAR  dllName[CHARON_MAX_DLL_NAME];
+    WCHAR dllNameW[CHARON_MAX_DLL_NAME];
+    for (DWORD i = 0; i < dotIdx; i++) {
+        dllName[i] = forwarder[i];
+        dllNameW[i] = (WCHAR)(BYTE)forwarder[i];
+    }
+
+    DWORD totalLen = dotIdx;
+    if (!hasModuleExt) {
+        static const CHAR dllExt[4] = { '.', 'd', 'l', 'l' };
+        for (DWORD i = 0; i < 4; i++) {
+            dllName[totalLen + i] = dllExt[i];
+            dllNameW[totalLen + i] = (WCHAR)dllExt[i];
+        }
+        totalLen += 4;
+    }
+    dllName[totalLen] = '\0';
+    dllNameW[totalLen] = L'\0';
+
+    HMODULE targetDll = GetDLLBaseAddrByName(dllName);
+    if (!targetDll) {
+        targetDll = LoadForwardedDll(dllNameW, (USHORT)totalLen);
+    }
+    if (!targetDll) {
+        return NULL;
+    }
+
+    if (target[0] == '#') {
+        ULONG ordinal = 0;
+        if (!ParseOrdinalStr(target + 1, &ordinal)) {
+            return NULL;
+        }
+        return GetFuncAddrByOrdinalImpl(targetDll, ordinal, depth + 1);
+    }
+
+    return GetFuncAddrByNameImpl(targetDll, target, depth + 1);
+}
+
+/**
+ * @brief 将导出项 RVA 解析为最终函数地址（若落在 EAT 区间内则处理导出转发）
+ */
+static PVOID ResolveExportRva(const EAT_INFO* eat, DWORD funcRva, DWORD depth) {
+    if (!funcRva) {
+        return NULL;
+    }
+
+    if (eat->EatRva <= funcRva && funcRva < eat->EatRva + eat->EatSize) {
+        return ResolveForwarder((PCSTR)(eat->Base + funcRva), depth);
+    }
+
+    return eat->Base + funcRva;
+}
+
+static PVOID GetFuncAddrByNameImpl(HMODULE dll, PCSTR funcname, DWORD depth) {
+    EAT_INFO eat;
+    if (!funcname || !GetEatInfo(dll, &eat)) {
+        return NULL;
+    }
+
+    if (!eat.NumberOfNames || !eat.AddressOfNames || !eat.AddressOfNameOrdinals) {
+        return NULL;
+    }
+
+    for (DWORD i = 0; i < eat.NumberOfNames; i++) {
+        if (CmpStrsIgnCase(funcname, (PCSTR)(eat.AddressOfNames[i] + eat.Base))) {
+            WORD ordIdx = eat.AddressOfNameOrdinals[i];
+            if (ordIdx >= eat.NumberOfFunctions) {
+                return NULL;
+            }
+            return ResolveExportRva(&eat, eat.AddressOfFunctions[ordIdx], depth);
+        }
+    }
+
+    return NULL;
+}
+
+static PVOID GetFuncAddrByOrdinalImpl(HMODULE dll, ULONG ordinal, DWORD depth) {
+    EAT_INFO eat;
+    if (!GetEatInfo(dll, &eat)) {
+        return NULL;
+    }
+
+    if (ordinal < eat.OrdinalBase) {
+        return NULL;
+    }
+
+    DWORD funcIdx = ordinal - eat.OrdinalBase;
+    if (funcIdx >= eat.NumberOfFunctions) {
+        return NULL;
+    }
+
+    return ResolveExportRva(&eat, eat.AddressOfFunctions[funcIdx], depth);
+}
+
+/**
+ * @brief 获取 PE 映像中指定名称节区的内存地址与大小
+ *
+ * @param[in]   img   PE 映像基址
+ * @param[in]   name  节区名称（如 ".text"）
+ * @param[out]  sec   接收节区信息的输出结构体指针
+ *
+ * @return bool  找到并写入 sec 返回 true，否则返回 false
  */
 bool GetSectionAddrByName(PVOID img, PCSTR name, SectionInfo* sec) {
     if (img && name && sec) {
@@ -16,9 +289,7 @@ bool GetSectionAddrByName(PVOID img, PCSTR name, SectionInfo* sec) {
         WORD  NumberOfSections = *(PWORD)(NtHeader + 6);
         PBYTE SectionsTable = *(PWORD)(NtHeader + 4 + 0x10) + 4 + 20 + NtHeader;
         for (WORD i = 0; i < NumberOfSections; i++) {
-            /*
-             * 通过比对 SectionsTable 的每一项的 SectionName 字段来确定项
-             */
+            /* 通过比对 SectionsTable 每项的 SectionName 字段定位目标节区 */
             if (CmpStrsIgnCase(name, (PCSTR)(SectionsTable + i * 0x28))) {
                 sec->addr = *(PDWORD)(SectionsTable + 0x28 * i + 0xC) + base;
                 sec->size = *(PDWORD)(SectionsTable + 0x28 * i + 0x8);
@@ -31,7 +302,7 @@ bool GetSectionAddrByName(PVOID img, PCSTR name, SectionInfo* sec) {
 }
 
 /**
- * @brief 初始化 PEB、Ldr、InLoadOrderModuleList 地址
+ * @brief 初始化 PEB、Ldr、InLoadOrderModuleList 及主映像全局信息
  */
 VOID PLIInit(VOID) {
     PEBAddress = (PBYTE)__readgsqword(0x60);
@@ -106,33 +377,7 @@ HMODULE GetDLLBaseAddrByHash(DWORD64 hash) {
  * @return PVOID  成功返回函数地址，失败返回 NULL
  */
 PVOID GetFuncAddrByName(HMODULE dll, PCSTR funcname) {
-    if (!dll || !funcname) {
-        return NULL;
-    }
-
-    PBYTE base = (PBYTE)dll;
-    PBYTE NTHeaderAddress = *(PDWORD)(base + 0x3C) + base;
-    PBYTE EATAddress = *(PDWORD)(NTHeaderAddress + 0x88) + base;
-    DWORD EATSize = *(PDWORD)(NTHeaderAddress + 0x8C);
-
-    DWORD NumberOfNames = *(PDWORD)(EATAddress + 0x18);
-    PDWORD AddressOfFunctions = (PDWORD)(*(PDWORD)(EATAddress + 0x1C) + base);
-    PDWORD AddressOfNames = (PDWORD)(*(PDWORD)(EATAddress + 0x20) + base);
-    PWORD  AddressOfNameOrdinals = (PWORD)(*(PDWORD)(EATAddress + 0x24) + base);
-
-    for (DWORD i = 0; i < NumberOfNames; i++) {
-        if (CmpStrsIgnCase(funcname, (PCSTR)(AddressOfNames[i] + base))) {
-            PBYTE addr = (PBYTE)(AddressOfFunctions[AddressOfNameOrdinals[i]] + base);
-            if (EATAddress <= addr && addr <= EATAddress + EATSize) {
-                /* TODO: 导入转发 */
-                return NULL;
-            }
-
-            return addr;
-        }
-    }
-
-    return NULL;
+    return GetFuncAddrByNameImpl(dll, funcname, 0);
 }
 
 /**
@@ -144,29 +389,22 @@ PVOID GetFuncAddrByName(HMODULE dll, PCSTR funcname) {
  * @return PVOID  成功返回函数地址，失败返回 NULL
  */
 PVOID GetFuncAddrByHash(HMODULE dll, DWORD64 hash) {
-    if (!dll) {
+    EAT_INFO eat;
+    if (!GetEatInfo(dll, &eat)) {
         return NULL;
     }
 
-    PBYTE base = (PBYTE)dll;
-    PBYTE NTHeaderAddress = *(PDWORD)(base + 0x3C) + base;
-    PBYTE EATAddress = *(PDWORD)(NTHeaderAddress + 0x88) + base;
-    DWORD EATSize = *(PDWORD)(NTHeaderAddress + 0x8C);
+    if (!eat.NumberOfNames || !eat.AddressOfNames || !eat.AddressOfNameOrdinals) {
+        return NULL;
+    }
 
-    DWORD NumberOfNames = *(PDWORD)(EATAddress + 0x18);
-    PDWORD AddressOfFunctions = (PDWORD)(*(PDWORD)(EATAddress + 0x1C) + base);
-    PDWORD AddressOfNames = (PDWORD)(*(PDWORD)(EATAddress + 0x20) + base);
-    PWORD  AddressOfNameOrdinals = (PWORD)(*(PDWORD)(EATAddress + 0x24) + base);
-
-    for (DWORD i = 0; i < NumberOfNames; i++) {
-        if (hash == Hash((PCSTR)(AddressOfNames[i] + base))) {
-            PBYTE addr = (PBYTE)(AddressOfFunctions[AddressOfNameOrdinals[i]] + base);
-            if (EATAddress <= addr && addr <= EATAddress + EATSize) {
-                /* TODO: 导入转发 */
+    for (DWORD i = 0; i < eat.NumberOfNames; i++) {
+        if (hash == Hash((PCSTR)(eat.AddressOfNames[i] + eat.Base))) {
+            WORD ordIdx = eat.AddressOfNameOrdinals[i];
+            if (ordIdx >= eat.NumberOfFunctions) {
                 return NULL;
             }
-
-            return addr;
+            return ResolveExportRva(&eat, eat.AddressOfFunctions[ordIdx], 0);
         }
     }
 
@@ -177,25 +415,10 @@ PVOID GetFuncAddrByHash(HMODULE dll, DWORD64 hash) {
  * @brief 根据导出函数的序号从动态链接库中获取函数地址
  *
  * @param[in]  dll      动态链接库基址
- * @param[in]  ordinal  导出函数的序号（从 1 开始）
+ * @param[in]  ordinal  导出函数的序号（基于 EAT Ordinal Base）
  *
  * @return PVOID  成功返回函数地址，失败返回 NULL
  */
 PVOID GetFuncAddrByOrdinal(HMODULE dll, ULONG ordinal) {
-    if (!dll) {
-        return NULL;
-    }
-
-    PBYTE base = (PBYTE)dll;
-    PBYTE NTHeaderAddress = *(PDWORD)(base + 0x3C) + base;
-    PBYTE EATAddress = *(PDWORD)(NTHeaderAddress + 0x88) + base;
-
-    DWORD NumberOfFunctions = *(PDWORD)(EATAddress + 0x14);
-    if (ordinal == 0 || ordinal > NumberOfFunctions) {
-        return NULL;
-    }
-
-    PDWORD AddressOfFunctions = (PDWORD)(*(PDWORD)(EATAddress + 0x1C) + base);
-
-    return (PVOID)(AddressOfFunctions[ordinal - 1] + base);
+    return GetFuncAddrByOrdinalImpl(dll, ordinal, 0);
 }

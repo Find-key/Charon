@@ -8,11 +8,20 @@ static BYTE g_KeyBytes[16] = {
 };
 static USTRING g_Key = { 16, 16, g_KeyBytes };
 
+/** @brief Timer 回调函数：触发指定内核事件以同步上下文捕获或唤醒主线程 */
 static VOID NTAPI EventSet(PVOID Parameter, BOOLEAN TimerOrWaitFired) {
     (VOID)TimerOrWaitFired;
     API.NtSetEvent(Parameter, NULL);
 }
 
+/**
+ * @brief 通过计时器队列与 NtContinue 执行 .text 节加密休眠
+ *
+ * @details 先将 .text 节改为可读写并使用 SystemFunction032（RC4）加密，
+ *          休眠指定毫秒后解密并恢复可执行权限，最后触发唤醒事件。
+ *
+ * @param[in]  time  休眠时长（毫秒，小于 100 时直接返回）
+ */
 VOID SleepObf(DWORD time) {
     if (time < 100) {
         return;
@@ -40,9 +49,10 @@ VOID SleepObf(DWORD time) {
 
                 API.WaitForSingleObjectEx(EvtWait, 0xFFFFFFFF, FALSE);
 
+                /* 预留 x64 函数调用返回地址槽位，使 NtContinue 恢复后栈帧对齐 */
                 OriginCtx.Rsp -= 8;
 
-                /* 开始布置睡眠混淆 */
+                /* 复制基准上下文并编排 6 阶段回调链 */
                 MemCopy(&ProtRW, &OriginCtx, sizeof(CONTEXT));
                 MemCopy(&Encode, &OriginCtx, sizeof(CONTEXT));
                 MemCopy(&ToSleep, &OriginCtx, sizeof(CONTEXT));
@@ -82,7 +92,7 @@ VOID SleepObf(DWORD time) {
                 Awaking.Rcx = (DWORD64)EvtAwake;
                 Awaking.Rdx = 0;
 
-                /* 使用 NtContinue 来触发各种任务 */
+                /* 通过 NtContinue 依次切换上下文完成加密、休眠、解密与唤醒 */
                 API.RtlCreateTimer(hTimerQueue, &hTimer[2], (WAITORTIMERCALLBACK)(PVOID)API.NtContinue, &ProtRW,  100, 0, 0x00000020);
                 API.RtlCreateTimer(hTimerQueue, &hTimer[3], (WAITORTIMERCALLBACK)(PVOID)API.NtContinue, &Encode,  200, 0, 0x00000020);
                 API.RtlCreateTimer(hTimerQueue, &hTimer[4], (WAITORTIMERCALLBACK)(PVOID)API.NtContinue, &ToSleep, 300, 0, 0x00000020);
@@ -90,7 +100,6 @@ VOID SleepObf(DWORD time) {
                 API.RtlCreateTimer(hTimerQueue, &hTimer[6], (WAITORTIMERCALLBACK)(PVOID)API.NtContinue, &ProtRX,  500, 0, 0x00000020);
                 API.RtlCreateTimer(hTimerQueue, &hTimer[7], (WAITORTIMERCALLBACK)(PVOID)API.NtContinue, &Awaking, 600, 0, 0x00000020);
 
-                /* 等待任务完成 */
                 API.WaitForSingleObjectEx(EvtAwake, 0xFFFFFFFF, FALSE);
             }
 

@@ -3,6 +3,8 @@
 #include "Memory.h"
 #include "PEBWalk.h"
 
+/* ==================== 模块与 API 描述表 ==================== */
+
 typedef struct _API_MODULE_INFO {
     PCSTR  AnsiName;
     PCWSTR WideName;
@@ -27,6 +29,9 @@ static const API_DESCRIPTOR g_ApiTable[] = {
 #undef API_ENTRY
 };
 
+/* ==================== 内部辅助函数 ==================== */
+
+/** @brief 计算以 '\0' 结尾的 ANSI 字符串字符数 */
 static USHORT AnsiStrLen(PCSTR str) {
     USHORT len = 0;
     while (str[len] != '\0') {
@@ -35,6 +40,7 @@ static USHORT AnsiStrLen(PCSTR str) {
     return len;
 }
 
+/** @brief 计算以 L'\0' 结尾的宽字符串字符数 */
 static USHORT WideStrLen(PCWSTR str) {
     USHORT len = 0;
     while (str[len] != L'\0') {
@@ -43,13 +49,14 @@ static USHORT WideStrLen(PCWSTR str) {
     return len;
 }
 
+/** @brief 解析单个 API（优先手写 EAT 遍历与转发，异常场景回退 LdrGetProcedureAddress） */
 static PVOID ResolveSingleApi(HMODULE moduleBase, PCSTR name) {
     PVOID addr = GetFuncAddrByName(moduleBase, name);
     if (addr) {
         return addr;
     }
 
-    /* 导出转发（如 advapi32!SystemFunction032）回退使用 LdrGetProcedureAddress */
+    /* 若手写 EAT 解析未命中，回退使用 ntdll!LdrGetProcedureAddress */
     if (API.LdrGetProcedureAddress) {
         USHORT len = AnsiStrLen(name);
         ANSI_STRING procName = { len, (USHORT)(len + 1), (PCHAR)name };
@@ -61,6 +68,7 @@ static PVOID ResolveSingleApi(HMODULE moduleBase, PCSTR name) {
     return NULL;
 }
 
+/** @brief 确保目标模块已载入进程空间并缓存其基址到 g_Modules */
 static bool EnsureModuleLoaded(API_MODULE_ID mod) {
     if (g_Modules[mod]) {
         return true;
@@ -86,6 +94,7 @@ static bool EnsureModuleLoaded(API_MODULE_ID mod) {
     return false;
 }
 
+/** @brief 加载指定模块并填充属于该模块的全部 WIN_API 字段 */
 static bool ResolveModuleApis(API_MODULE_ID mod) {
     if (!EnsureModuleLoaded(mod)) {
         return false;
@@ -108,6 +117,13 @@ static bool ResolveModuleApis(API_MODULE_ID mod) {
     return true;
 }
 
+/* ==================== 对外接口 ==================== */
+
+/**
+ * @brief 初始化 PEB 遍历状态并按模块解析所有动态 API
+ *
+ * @return bool  全部必需模块与 API 解析成功返回 true，否则返回 false
+ */
 bool ApiInit(VOID) {
     PLIInit();
 

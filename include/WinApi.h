@@ -2,6 +2,9 @@
 
 #include "WinTypes.h"
 
+/* ==================== 动态模块与 API 表类型 ==================== */
+
+/** @brief 受管动态模块索引（MOD_NTDLL 必须为 0） */
 typedef enum _API_MODULE_ID {
     MOD_NTDLL = 0, /* 必须位于首位：后续模块的按需加载与转发解析依赖 ntdll 中的 Ldr* 接口 */
     MOD_KERNEL32,
@@ -25,5 +28,11 @@ typedef struct _WIN_API {
 #undef API_ENTRY
 } WIN_API;
 
-/* 初始化并解析所有动态模块与 API */
+/* ==================== 初始化接口 ==================== */
+
+/**
+ * @brief 初始化 PEB 遍历状态并按模块解析所有动态 API
+ *
+ * @return bool  全部必需模块与 API 解析成功返回 true，否则返回 false
+ */
 bool ApiInit(VOID);

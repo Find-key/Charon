@@ -2,11 +2,11 @@
 #include "Globals.h"
 
 /**
- * @brief 申请可读可写内存
+ * @brief 在当前进程申请指定大小的可读可写内存（PAGE_READWRITE）
  *
- * @param[in]  size  申请内存的大小
+ * @param[in]  size  申请的字节大小
  *
- * @return PVOID  成功返回地址，失败返回 NULL
+ * @return PVOID  成功返回内存基址，失败返回 NULL
  */
 PVOID MemAlloc(SIZE_T size) {
     PVOID  Address = NULL;
@@ -20,13 +20,13 @@ PVOID MemAlloc(SIZE_T size) {
 }
 
 /**
- * @brief 修改指定内存权限
+ * @brief 修改当前进程指定内存区域的页保护属性
  *
- * @param[in]  addr  内存地址
- * @param[in]  size  指定的大小
- * @param[in]  perm  权限
+ * @param[in]  addr  目标内存基址
+ * @param[in]  size  区域大小（字节）
+ * @param[in]  perm  新的页保护常量（如 PAGE_READWRITE / PAGE_EXECUTE_READ）
  *
- * @return bool  成功返回 true，失败返回 false
+ * @return bool  修改成功返回 true，否则返回 false
  */
 bool MemChg(PVOID addr, SIZE_T size, DWORD perm) {
     ULONG  old = 0;
@@ -41,22 +41,22 @@ bool MemChg(PVOID addr, SIZE_T size, DWORD perm) {
 }
 
 /**
- * @brief 自实现 memcpy
+ * @brief 无 CRT 字节拷贝（基于 rep movsb）
  *
- * @param[in]  taddr  目标地址
- * @param[in]  oaddr  源地址
- * @param[in]  size   指定的大小
+ * @param[out]  taddr  目标缓冲区地址
+ * @param[in]   oaddr  源缓冲区地址
+ * @param[in]   size   拷贝字节数
  */
 VOID MemCopy(PVOID taddr, LPCVOID oaddr, SIZE_T size) {
     __movsb((PBYTE)taddr, (const BYTE*)oaddr, size);
 }
 
 /**
- * @brief 释放申请的内存
+ * @brief 释放通过 MemAlloc 申请的虚拟内存
  *
- * @param[in,out]  addr  内存地址指针
+ * @param[in,out]  addr  指向待释放基址变量的指针
  *
- * @return bool  成功返回 true，失败返回 false
+ * @return bool  释放成功返回 true，否则返回 false
  */
 bool MemFree(PVOID* addr) {
     SIZE_T Size = 0;
@@ -67,7 +67,7 @@ bool MemFree(PVOID* addr) {
     return false;
 }
 
-/* ---------------- m == 1 ---------------- */
+/* ==================== Gadget 搜索路径：m == 1 ==================== */
 static PBYTE find_m1(PBYTE hay, SIZE_T n, BYTE c) {
     SIZE_T i = 0;
     __m128i needle = _mm_set1_epi8((CHAR)c);
@@ -88,7 +88,7 @@ static PBYTE find_m1(PBYTE hay, SIZE_T n, BYTE c) {
     return NULL;
 }
 
-/* ---------------- m == 2 ---------------- */
+/* ==================== Gadget 搜索路径：m == 2 ==================== */
 static PBYTE find_m2(PBYTE hay, SIZE_T n, BYTE a, BYTE b) {
     SIZE_T i = 0;
     __m128i na = _mm_set1_epi8((CHAR)a);
@@ -114,7 +114,7 @@ static PBYTE find_m2(PBYTE hay, SIZE_T n, BYTE a, BYTE b) {
     return NULL;
 }
 
-/* ---------------- m ∈ [3,8]：全同模式（如 90 90 90... / CC CC CC...）---------------- */
+/* ==================== Gadget 搜索路径：m ∈ [3,8] 全同模式 ==================== */
 /* 每 16 字节做 m-1 次移位 and，一次处理 16 个候选，比逐候选快得多 */
 static PBYTE find_uniform(PBYTE hay, SIZE_T n, BYTE c, DWORD m) {
     SIZE_T i = 0;
@@ -147,7 +147,7 @@ static PBYTE find_uniform(PBYTE hay, SIZE_T n, BYTE c, DWORD m) {
     return NULL;
 }
 
-/* ---------------- m ∈ [3,8]：稀有字节锚点 ---------------- */
+/* ==================== Gadget 搜索路径：m ∈ [3,8] 稀有字节锚点 ==================== */
 static VOID pick_anchor(const BYTE* pat, DWORD m, DWORD* apos_out, BYTE* anchor_out) {
     DWORD freq[256] = { 0 };          /* 1 KB 栈，非标准库 */
     DWORD i, best;
@@ -238,12 +238,12 @@ static PBYTE find_anchor(PBYTE hay, SIZE_T n,
 }
 
 /**
- * @brief 在指定内存范围寻找 gadget
+ * @brief 在指定 PE 节区范围内搜索指定字节模式（SSE2 加速）
  *
- * @param[in]  sec  目标节信息
- * @param[in]  gi   搜索目标的信息
+ * @param[in]  sec  待搜索的节区范围
+ * @param[in]  gi   搜索模式描述（len 为 1..8）
  *
- * @return PVOID  成功返回地址，失败返回 NULL
+ * @return PVOID  成功返回首个匹配地址，未找到或参数无效返回 NULL
  */
 PVOID FindGadget(SectionInfo* sec, GadgetInfo* gi) {
     if (!sec || !sec->addr || !sec->size || !gi) {

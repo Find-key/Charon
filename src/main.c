@@ -2,6 +2,11 @@
 #include "Syscalls.h"
 #include "Test.h"
 
+/**
+ * @brief 执行运行时全局初始化（动态 API 解析与系统调用地址定位）
+ *
+ * @return bool  初始化全部成功返回 true，否则返回 false
+ */
 static bool Init(VOID) {
     if (!ApiInit()) {
         return false;
@@ -11,6 +16,11 @@ static bool Init(VOID) {
     return true;
 }
 
+/**
+ * @brief 程序入口：初始化核心模块并运行自测
+ *
+ * @return int  成功返回 0，失败返回非 0
+ */
 int main(void) {
     if (!Init()) {
         return -1;
