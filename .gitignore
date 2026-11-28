@@ -1,25 +1,16 @@
-# Visual Studio ×Ô¶¯Éú³ÉÎÄ¼şÓë»º´æ
-.vs/
-*.user
-*.suo
-*.userosscache
-*.sln.docstates
+# Zig æ„å»ºç¼“å­˜ä¸è¾“å‡ºç›®å½•
+.zig-cache/
+zig-out/
 
-# ±àÒëÊä³öÄ¿Â¼
-x64/
-Debug/
-Release/
+# ç¼–è¯‘ä¸­é—´æ–‡ä»¶ä¸ç›®æ ‡ç¨‹åº
 *.obj
-*.log
-*.tlog
+*.o
 *.pdb
 *.ilk
 *.idb
-
-# ±àÒëÉú³ÉµÄÄ¿±ê³ÌĞò
 *.exe
 *.dll
 *.lib
 
-# ÀëÏßÉú³ÉÇÒ¿ÉÄÜ°üº¬²âÊÔ Payload µÄÎÄ¼ş
+# ç¦»çº¿ç”Ÿæˆä¸”å¯èƒ½åŒ…å«æµ‹è¯• Payload çš„æ–‡ä»¶
 include/generated/

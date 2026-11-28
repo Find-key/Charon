@@ -1,6 +1,7 @@
 #pragma once
 
-#include <intrin.h> 
+#include <intrin.h>
+#include <stdbool.h>
 
 typedef unsigned char uint8_t;
 typedef unsigned short uint16_t;
@@ -19,13 +20,8 @@ typedef void* HANDLE;
 typedef HANDLE* PHANDLE;
 
 typedef enum {
-    false = 0,
-    true = 1
-} bool;
-
-typedef enum {
-    NotificationEvent,      /* ¶ÔÓ¦ Win32 µÄ Manual-Reset Event (ÊÖ¶¯ÖØÖÃ) */
-    SynchronizationEvent    /* ¶ÔÓ¦ Win32 µÄ Auto-Reset Event (×Ô¶¯ÖØÖÃ) */
+    NotificationEvent,      /* å¯¹åº” Win32 çš„ Manual-Reset Event (æ‰‹åŠ¨é‡ç½®) */
+    SynchronizationEvent    /* å¯¹åº” Win32 çš„ Auto-Reset Event (è‡ªåŠ¨é‡ç½®) */
 } EVENT_TYPE;
 
 typedef struct {
@@ -47,28 +43,28 @@ typedef struct _UNICODE_STRING{
 } UNICODE_STRING;
 
 typedef struct _CLIENT_ID {
-    void* UniqueProcess; // HANDLE: 8 ×Ö½Ú (x64)£¬´æ·ÅÄ¿±ê½ø³Ì PID
-    void* UniqueThread;  // HANDLE: 8 ×Ö½Ú (x64)£¬´æ·ÅÄ¿±êÏß³Ì TID£¨´ò¿ª½ø³ÌÊ±Ìî NULL£©
+    void* UniqueProcess; // HANDLE: 8 å­—èŠ‚ (x64)ï¼Œå­˜æ”¾ç›®æ ‡è¿›ç¨‹ PID
+    void* UniqueThread;  // HANDLE: 8 å­—èŠ‚ (x64)ï¼Œå­˜æ”¾ç›®æ ‡çº¿ç¨‹ TIDï¼ˆæ‰“å¼€è¿›ç¨‹æ—¶å¡« NULLï¼‰
 } CLIENT_ID,*PCLIENT_ID;
 
 typedef struct _OBJECT_ATTRIBUTES {
-    unsigned long            Length;                   // ULONG:  4 ×Ö½Ú£¬½á¹¹Ìå×ÔÉí´óĞ¡ (sizeof)
-    void* RootDirectory;            // HANDLE: 8 ×Ö½Ú (x64)£¬¸ùÄ¿Â¼¾ä±ú£¬°´ PID ´ò¿ªÊ±Ìî NULL
-    struct _UNICODE_STRING* ObjectName;               // PUNICODE_STRING: 8 ×Ö½Ú (x64)£¬¶ÔÏóÂ·¾¶Ö¸Õë£¬°´ PID ´ò¿ªÊ±Ìî NULL
-    unsigned long            Attributes;               // ULONG:  4 ×Ö½Ú£¬¾ä±úÊôĞÔ±êÖ¾£¨Èç OBJ_INHERIT = 0x2£©
-    void* SecurityDescriptor;       // PVOID:  8 ×Ö½Ú (x64)£¬°²È«ÃèÊö·ûÖ¸Õë£¬Í¨³£Ìî NULL
-    void* SecurityQualityOfService; // PVOID:  8 ×Ö½Ú (x64)£¬QoS Ö¸Õë£¬Í¨³£Ìî NULL
+    unsigned long            Length;                   // ULONG:  4 å­—èŠ‚ï¼Œç»“æ„ä½“è‡ªèº«å¤§å° (sizeof)
+    void* RootDirectory;            // HANDLE: 8 å­—èŠ‚ (x64)ï¼Œæ ¹ç›®å½•å¥æŸ„ï¼ŒæŒ‰ PID æ‰“å¼€æ—¶å¡« NULL
+    struct _UNICODE_STRING* ObjectName;               // PUNICODE_STRING: 8 å­—èŠ‚ (x64)ï¼Œå¯¹è±¡è·¯å¾„æŒ‡é’ˆï¼ŒæŒ‰ PID æ‰“å¼€æ—¶å¡« NULL
+    unsigned long            Attributes;               // ULONG:  4 å­—èŠ‚ï¼Œå¥æŸ„å±æ€§æ ‡å¿—ï¼ˆå¦‚ OBJ_INHERIT = 0x2ï¼‰
+    void* SecurityDescriptor;       // PVOID:  8 å­—èŠ‚ (x64)ï¼Œå®‰å…¨æè¿°ç¬¦æŒ‡é’ˆï¼Œé€šå¸¸å¡« NULL
+    void* SecurityQualityOfService; // PVOID:  8 å­—èŠ‚ (x64)ï¼ŒQoS æŒ‡é’ˆï¼Œé€šå¸¸å¡« NULL
 } OBJECT_ATTRIBUTES,*POBJECT_ATTRIBUTES;
 
-// 128 Î»¸¡µã/ÏòÁ¿¼Ä´æÆ÷½á¹¹ (ÓÃÓÚ±£´æ XMM ¼Ä´æÆ÷)
+// 128 ä½æµ®ç‚¹/å‘é‡å¯„å­˜å™¨ç»“æ„ (ç”¨äºä¿å­˜ XMM å¯„å­˜å™¨)
 #pragma pack(push, 16)
 struct M128A {
-    unsigned __int64 Low;
-    __int64          High;
+    uint64_t  Low;
+    long long High;
 };
 #pragma pack(pop)
 
-// À©Õ¹±£´æÇøÓò½á¹¹ (XSAVE / FXSAVE ¼æÈİ¸ñÊ½)
+// æ‰©å±•ä¿å­˜åŒºåŸŸç»“æ„ (XSAVE / FXSAVE å…¼å®¹æ ¼å¼)
 struct XMM_SAVE_AREA32 {
     uint16_t  ControlWord;
     uint16_t  StatusWord;
@@ -88,9 +84,12 @@ struct XMM_SAVE_AREA32 {
     uint8_t  Reserved4[96];
 };
 
-__declspec(align(16))
-struct CONTEXT {
-    // ¼Ä´æÆ÷²ÎÊıÇø (Home Addresses)
+#ifdef _MSC_VER
+struct __declspec(align(16)) CONTEXT {
+#else
+struct __attribute__((aligned(16))) CONTEXT {
+#endif
+    // å¯„å­˜å™¨å‚æ•°åŒº (Home Addresses)
     uint64_t P1Home;
     uint64_t P2Home;
     uint64_t P3Home;
@@ -98,11 +97,11 @@ struct CONTEXT {
     uint64_t P5Home;
     uint64_t P6Home;
 
-    // ¿ØÖÆ±êÖ¾ (Ö¸¶¨ÄÄĞ©¼Ä´æÆ÷×éÓĞĞ§)
+    // æ§åˆ¶æ ‡å¿— (æŒ‡å®šå“ªäº›å¯„å­˜å™¨ç»„æœ‰æ•ˆ)
     uint32_t ContextFlags;
     uint32_t MxCsr;
 
-    // ¶Î¼Ä´æÆ÷
+    // æ®µå¯„å­˜å™¨
     uint16_t SegCs;
     uint16_t SegDs;
     uint16_t SegEs;
@@ -111,7 +110,7 @@ struct CONTEXT {
     uint16_t SegSs;
     uint32_t EFlags;
 
-    // µ÷ÊÔ¼Ä´æÆ÷
+    // è°ƒè¯•å¯„å­˜å™¨
     uint64_t Dr0;
     uint64_t Dr1;
     uint64_t Dr2;
@@ -119,7 +118,7 @@ struct CONTEXT {
     uint64_t Dr6;
     uint64_t Dr7;
 
-    // Í¨ÓÃÕûĞÍ¼Ä´æÆ÷
+    // é€šç”¨æ•´å‹å¯„å­˜å™¨
     uint64_t Rax;
     uint64_t Rcx;
     uint64_t Rdx;
@@ -137,10 +136,10 @@ struct CONTEXT {
     uint64_t R14;
     uint64_t R15;
 
-    // ³ÌĞò¼ÆÊıÆ÷
+    // ç¨‹åºè®¡æ•°å™¨
     uint64_t Rip;
 
-    // ¸¡µãÓë SIMD ¼Ä´æÆ÷×´Ì¬
+    // æµ®ç‚¹ä¸ SIMD å¯„å­˜å™¨çŠ¶æ€
     union {
         struct XMM_SAVE_AREA32 FltSave;
         struct {
@@ -165,11 +164,11 @@ struct CONTEXT {
         } s;
     } DUMMYUNIONNAME;
 
-    // ÏòÁ¿¼Ä´æÆ÷
+    // å‘é‡å¯„å­˜å™¨
     struct M128A VectorRegister[26];
     uint64_t VectorControl;
 
-    // ÌØÊâ¿ØÖÆ¼Ä´æÆ÷
+    // ç‰¹æ®Šæ§åˆ¶å¯„å­˜å™¨
     uint64_t DebugControl;
     uint64_t LastBranchToRip;
     uint64_t LastBranchFromRip;
@@ -193,7 +192,7 @@ struct CONTEXT {
 
 
 
-// º¯ÊıÖ¸ÕëÀàĞÍ
+// å‡½æ•°æŒ‡é’ˆç±»å‹
 typedef void(__stdcall* WAITORTIMERCALLBACK)(
     void* Parameter,
     unsigned char TimerOrWaitFired
@@ -220,13 +219,13 @@ typedef int(__stdcall* pfnRtlDeleteTimerQueue)(
 typedef void* (__stdcall* pfnCreateTimerQueue)(void);
 
 typedef int(__stdcall* pfnCreateTimerQueueTimer)(
-    void** phNewTimer,     // Êä³ö²ÎÊı£º½ÓÊÕ´´½¨³öµÄ¶¨Ê±Æ÷¾ä±ú
-    void* TimerQueue,     // ¶¨Ê±Æ÷¶ÓÁĞ¾ä±ú£¨NULL ±íÊ¾Ê¹ÓÃÄ¬ÈÏ½ø³Ì¶ÓÁĞ£©
-    WAITORTIMERCALLBACK   Callback,       // µ½ÆÚ´¥·¢µÄ»Øµ÷º¯ÊıÖ¸Õë
-    void* Parameter,      // ´«µİ¸ø»Øµ÷º¯ÊıµÄÉÏÏÂÎÄ²ÎÊı
-    unsigned long         DueTime,        // Ê×´Î´¥·¢Ç°µÄÑÓ³ÙÊ±¼ä£¨ºÁÃë£©
-    unsigned long         Period,         // ºóĞøÖÜÆÚ´¥·¢¼ä¸ô£¨ºÁÃë£»ÈôÎª 0 Ôò½öµ¥´Î´¥·¢£©
-    unsigned long         Flags           // ¿ØÖÆÖ´ĞĞ²ßÂÔµÄ±êÖ¾Î»£¨WT_*£©
+    void** phNewTimer,     // è¾“å‡ºå‚æ•°ï¼šæ¥æ”¶åˆ›å»ºå‡ºçš„å®šæ—¶å™¨å¥æŸ„
+    void* TimerQueue,     // å®šæ—¶å™¨é˜Ÿåˆ—å¥æŸ„ï¼ˆNULL è¡¨ç¤ºä½¿ç”¨é»˜è®¤è¿›ç¨‹é˜Ÿåˆ—ï¼‰
+    WAITORTIMERCALLBACK   Callback,       // åˆ°æœŸè§¦å‘çš„å›è°ƒå‡½æ•°æŒ‡é’ˆ
+    void* Parameter,      // ä¼ é€’ç»™å›è°ƒå‡½æ•°çš„ä¸Šä¸‹æ–‡å‚æ•°
+    unsigned long         DueTime,        // é¦–æ¬¡è§¦å‘å‰çš„å»¶è¿Ÿæ—¶é—´ï¼ˆæ¯«ç§’ï¼‰
+    unsigned long         Period,         // åç»­å‘¨æœŸè§¦å‘é—´éš”ï¼ˆæ¯«ç§’ï¼›è‹¥ä¸º 0 åˆ™ä»…å•æ¬¡è§¦å‘ï¼‰
+    unsigned long         Flags           // æ§åˆ¶æ‰§è¡Œç­–ç•¥çš„æ ‡å¿—ä½ï¼ˆWT_*ï¼‰
     );
 
 typedef bool(__stdcall* pfnDeleteTimerQueueTimer)(
@@ -274,20 +273,20 @@ typedef uint32_t(__stdcall* pfnNtSetEvent)(
     );
 
 typedef int(__stdcall* pfnNtAllocateVirtualMemory)(
-    uint8_t* ProcessHandle,         // Ä¿±ê½ø³Ì¾ä±ú£¨×ÔÉí½ø³Ì´« (HANDLE)-1 »ò NtCurrentProcess()£©
-    uint8_t** BaseAddress,           // Ö¸Ïò·ÖÅä»ùÖ·µÄÖ¸Õë£¨ÊäÈëÆÚÍûµØÖ·£»ÈôÌî 0 ÔòÓÉÏµÍ³×Ô¶¯Ñ¡È¡²¢Ğ´»ØÊµ¼ÊµØÖ·£©
-    uint64_t     ZeroBits,              // »ùµØÖ·µÄ¸ßÎ»Áã±ÈÌØÊı£¨Í¨³£´« 0£©
-    uint64_t* RegionSize,            // Ö¸ÏòÉêÇë´óĞ¡µÄÖ¸Õë£¨ÏµÍ³»á×Ô¶¯ÏòÉÏ¶ÔÆëµ½Ò³Ãæ´óĞ¡£¬²¢Ğ´»ØÊµ¼Ê·ÖÅä´óĞ¡£©
-    uint32_t     AllocationType,        // ·ÖÅäÀàĞÍ£ºMEM_COMMIT (0x1000) | MEM_RESERVE (0x2000)
-    uint32_t     Protect                // ÄÚ´æ±£»¤ÊôĞÔ£ºPAGE_READWRITE (0x04)¡¢PAGE_EXECUTE_READWRITE (0x40) µÈ
+    uint8_t* ProcessHandle,         // ç›®æ ‡è¿›ç¨‹å¥æŸ„ï¼ˆè‡ªèº«è¿›ç¨‹ä¼  (HANDLE)-1 æˆ– NtCurrentProcess()ï¼‰
+    uint8_t** BaseAddress,           // æŒ‡å‘åˆ†é…åŸºå€çš„æŒ‡é’ˆï¼ˆè¾“å…¥æœŸæœ›åœ°å€ï¼›è‹¥å¡« 0 åˆ™ç”±ç³»ç»Ÿè‡ªåŠ¨é€‰å–å¹¶å†™å›å®é™…åœ°å€ï¼‰
+    uint64_t     ZeroBits,              // åŸºåœ°å€çš„é«˜ä½é›¶æ¯”ç‰¹æ•°ï¼ˆé€šå¸¸ä¼  0ï¼‰
+    uint64_t* RegionSize,            // æŒ‡å‘ç”³è¯·å¤§å°çš„æŒ‡é’ˆï¼ˆç³»ç»Ÿä¼šè‡ªåŠ¨å‘ä¸Šå¯¹é½åˆ°é¡µé¢å¤§å°ï¼Œå¹¶å†™å›å®é™…åˆ†é…å¤§å°ï¼‰
+    uint32_t     AllocationType,        // åˆ†é…ç±»å‹ï¼šMEM_COMMIT (0x1000) | MEM_RESERVE (0x2000)
+    uint32_t     Protect                // å†…å­˜ä¿æŠ¤å±æ€§ï¼šPAGE_READWRITE (0x04)ã€PAGE_EXECUTE_READWRITE (0x40) ç­‰
     );
 
 typedef int(__stdcall* pfnNtProtectVirtualMemory)(
-    uint8_t* ProcessHandle,      // Ä¿±ê½ø³Ì¾ä±ú£¨µ±Ç°½ø³Ì´« (HANDLE)-1£©
-    uint8_t** BaseAddress,        // Ö¸ÏòĞèÒªĞŞ¸ÄÊôĞÔµÄÄÚ´æ»ùµØÖ·µÄÖ¸Õë (ÊäÈëÆÚÍûµØÖ·£¬Êä³ö°´Ò³¶ÔÆëºóµÄ»ùÖ·)
-    uint64_t* RegionSize,         // Ö¸ÏòĞŞ¸Ä·¶Î§´óĞ¡µÄÖ¸Õë (ÊäÈëÆÚÍû´óĞ¡£¬Êä³ö°´Ò³¶ÔÆëºóµÄ´óĞ¡)
-    uint32_t    NewProtect,         // ĞÂµÄ±£»¤ÊôĞÔ£¨Èç PAGE_EXECUTE_READ = 0x20£©
-    uint32_t* OldProtect          // ½ÓÊÕ¾É±£»¤ÊôĞÔµÄ±äÁ¿Ö¸Õë£¨±ØĞëÌá¹©ÓĞĞ§Ö¸Õë£¬·ñÔò´¥·¢±ÀÀ££©
+    uint8_t* ProcessHandle,      // ç›®æ ‡è¿›ç¨‹å¥æŸ„ï¼ˆå½“å‰è¿›ç¨‹ä¼  (HANDLE)-1ï¼‰
+    uint8_t** BaseAddress,        // æŒ‡å‘éœ€è¦ä¿®æ”¹å±æ€§çš„å†…å­˜åŸºåœ°å€çš„æŒ‡é’ˆ (è¾“å…¥æœŸæœ›åœ°å€ï¼Œè¾“å‡ºæŒ‰é¡µå¯¹é½åçš„åŸºå€)
+    uint64_t* RegionSize,         // æŒ‡å‘ä¿®æ”¹èŒƒå›´å¤§å°çš„æŒ‡é’ˆ (è¾“å…¥æœŸæœ›å¤§å°ï¼Œè¾“å‡ºæŒ‰é¡µå¯¹é½åçš„å¤§å°)
+    uint32_t    NewProtect,         // æ–°çš„ä¿æŠ¤å±æ€§ï¼ˆå¦‚ PAGE_EXECUTE_READ = 0x20ï¼‰
+    uint32_t* OldProtect          // æ¥æ”¶æ—§ä¿æŠ¤å±æ€§çš„å˜é‡æŒ‡é’ˆï¼ˆå¿…é¡»æä¾›æœ‰æ•ˆæŒ‡é’ˆï¼Œå¦åˆ™è§¦å‘å´©æºƒï¼‰
     );
 
 typedef int(__stdcall* pfnVirtualProtect)(
@@ -362,7 +361,7 @@ typedef NTSTATUS(__stdcall* pfnNtCreateThreadEx)(
     SIZE_T             ZeroBits,
     SIZE_T             StackSize,
     SIZE_T             MaximumStackSize,
-    PVOID              AttributeList     // ÎŞĞèÀ©Õ¹ÊôĞÔÊ±¿ÉÖ±½ÓÉùÃ÷Îª PVOID ²¢´« NULL
+    PVOID              AttributeList     // æ— éœ€æ‰©å±•å±æ€§æ—¶å¯ç›´æ¥å£°æ˜ä¸º PVOID å¹¶ä¼  NULL
     );
 
 

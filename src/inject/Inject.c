@@ -1,3 +1,5 @@
+#include <stddef.h>
+
 #include "Inject.h"
 #include "Globals.h"
 #include "Common.h"
@@ -10,7 +12,7 @@ bool RemoteThreadInject(uint32_t pid, ShellCode* sc) {
 
 	HANDLE hProcess = 0;
 	CLIENT_ID ClientId = { 0 };
-	ClientId.UniqueProcess = pid;
+	ClientId.UniqueProcess = (void*)(uint64_t)pid;
 	OBJECT_ATTRIBUTES ObjectAttributes = { 0 };
 	ObjectAttributes.Length = sizeof(OBJECT_ATTRIBUTES);
 

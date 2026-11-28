@@ -1,11 +1,11 @@
 #pragma once
 
 /*
- * ¶¨ÒåÈ«¾Ö³£Á¿ÓëÈ«¾Öºê
+ * å®šä¹‰å…¨å±€å¸¸é‡ä¸Žå…¨å±€å®
  */
 
 #include "Types.h"
 
 #define ResolveByName(funcname, pmodule)                                    \
     API.funcname = (pfn##funcname)GetFuncAddrByName((pmodule), #funcname)
-#define NT_SUCCESS(expr) expr >= 0
+#define NT_SUCCESS(expr) (((NTSTATUS)(expr)) >= 0)

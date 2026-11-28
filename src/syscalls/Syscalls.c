@@ -1,12 +1,14 @@
+#include <stdio.h>
+
 #include "Syscalls.h"
 #include "PEBWalk.h"
 #include "Globals.h"
 
 /**
- * @brief ³õÊ¼»¯ Syscall µÄµØÖ·
+ * @brief åˆå§‹åŒ– Syscall çš„åœ°å€
  */
 void SysInit() {
-	// ZwCompactKeys ÀäÆ§È´ÓĞÓÃ£¬ËùÒÔÑ¡ÔñÕâ¸ö
+	// ZwCompactKeys å†·åƒ»å´æœ‰ç”¨ï¼Œæ‰€ä»¥é€‰æ‹©è¿™ä¸ª
 	uint8_t* FunctionAddress = GetFuncAddrByName(pNtdll, "ZwCompactKeys");
 	for (uint32_t i = 0; i < 10*0x20; i++) {
 		if (*(uint16_t*)&FunctionAddress[i] == 0x50F && FunctionAddress[i+2] == 0xc3) {
@@ -22,12 +24,12 @@ void SysInit() {
 
 
 /**
- * @brief Í¨¹ı×Ö½ÚÆ¥Åä½âÎöÏµÍ³µ÷ÓÃº¯ÊıÖĞµÄÏµÍ³µ÷ÓÃºÅ£¨SSN£©
+ * @brief é€šè¿‡å­—èŠ‚åŒ¹é…è§£æç³»ç»Ÿè°ƒç”¨å‡½æ•°ä¸­çš„ç³»ç»Ÿè°ƒç”¨å·ï¼ˆSSNï¼‰
  *
- * @param[in]  funcaddr  ÏµÍ³µ÷ÓÃº¯Êıº¯ÊıµØÖ·
- * @param[out]  ssn  ´¢´æ½âÎö½á¹ûµÄÖ¸Õë
+ * @param[in]  funcaddr  ç³»ç»Ÿè°ƒç”¨å‡½æ•°å‡½æ•°åœ°å€
+ * @param[out]  ssn  å‚¨å­˜è§£æç»“æœçš„æŒ‡é’ˆ
  *
- * @return bool  ³É¹¦·µ»Ø 1£¬Ê§°Ü·µ»Ø 0
+ * @return bool  æˆåŠŸè¿”å› 1ï¼Œå¤±è´¥è¿”å› 0
  */
 bool GetSSN(uint8_t* funcaddr, uint16_t* ssn) {
 	
@@ -42,12 +44,12 @@ bool GetSSN(uint8_t* funcaddr, uint16_t* ssn) {
 
 
 /**
- * @brief Í¨¹ı×Ö½ÚÆ¥Åä½âÎöÏµÍ³µ÷ÓÃº¯ÊıÖĞµÄÏµÍ³µ÷ÓÃºÅ£¨SSN£©
+ * @brief é€šè¿‡å­—èŠ‚åŒ¹é…è§£æç³»ç»Ÿè°ƒç”¨å‡½æ•°ä¸­çš„ç³»ç»Ÿè°ƒç”¨å·ï¼ˆSSNï¼‰
  *
- * @param[in]  funcaddr  ÏµÍ³µ÷ÓÃº¯Êıº¯ÊıµØÖ·
- * @param[out]  ssn  ´¢´æ½âÎö½á¹ûµÄÖ¸Õë
+ * @param[in]  funcaddr  ç³»ç»Ÿè°ƒç”¨å‡½æ•°å‡½æ•°åœ°å€
+ * @param[out]  ssn  å‚¨å­˜è§£æç»“æœçš„æŒ‡é’ˆ
  *
- * @return bool  ³É¹¦·µ»Ø 1£¬Ê§°Ü·µ»Ø 0
+ * @return bool  æˆåŠŸè¿”å› 1ï¼Œå¤±è´¥è¿”å› 0
  */
 bool MatchSSN(uint8_t* funcaddr, uint16_t* ssn) {
 	for (uint32_t i = 0; i < 32-7 && funcaddr[i] != 0xc3; i++) {
@@ -73,12 +75,12 @@ bool MatchSSN(uint8_t* funcaddr, uint16_t* ssn) {
 
 
 /**
- * @brief Í¨¹ıÑ°ÕÒÎ´±» hook µÄÏµÍ³µ÷ÓÃº¯Êı¼ä½Ó»ñµÃÏµÍ³µ÷ÓÃºÅ£¨SSN£©
+ * @brief é€šè¿‡å¯»æ‰¾æœªè¢« hook çš„ç³»ç»Ÿè°ƒç”¨å‡½æ•°é—´æ¥è·å¾—ç³»ç»Ÿè°ƒç”¨å·ï¼ˆSSNï¼‰
  *
- * @param[in]  funcaddr  ÏµÍ³µ÷ÓÃº¯Êıº¯ÊıµØÖ·
- * @param[out]  ssn  ´¢´æ½âÎö½á¹ûµÄÖ¸Õë
+ * @param[in]  funcaddr  ç³»ç»Ÿè°ƒç”¨å‡½æ•°å‡½æ•°åœ°å€
+ * @param[out]  ssn  å‚¨å­˜è§£æç»“æœçš„æŒ‡é’ˆ
  *
- * @return bool  ³É¹¦·µ»Ø 1£¬Ê§°Ü·µ»Ø 0
+ * @return bool  æˆåŠŸè¿”å› 1ï¼Œå¤±è´¥è¿”å› 0
  */
 bool CalculateSSN(uint8_t* funcaddr, uint16_t* ssn) {
 	uint16_t Result = 0;

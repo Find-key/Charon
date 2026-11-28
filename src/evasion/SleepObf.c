@@ -7,7 +7,7 @@ char g_Key[16] = {
     0x55,0x55,0x55,0x55, 0x55,0x55,0x55,0x55,
     0x55,0x55,0x55,0x55, 0x55,0x55,0x55,0x55
 };
-USTRING key = { 16, 16, g_Key };
+USTRING key = { 16, 16, (uint8_t*)g_Key };
 
 
 static uint16_t g_Advapi32[] = {
@@ -29,7 +29,7 @@ bool EventSet(void* event) {
     return false;
 }
 
-// …Ë∂® ¬º˛£¨”√”⁄µ»¥˝±£÷§‘À––À≥–Ú
+// ËÆæÂÆö‰∫ã‰ª∂ÔºåÁî®‰∫éÁ≠âÂæÖ‰øùËØÅËøêË°åÈ°∫Â∫è
 void* EvtWait = 0;
 void* EvtAwake = 0;
 
@@ -40,14 +40,14 @@ void SleepObf(uint32_t time) {
     }
 
     if (!pAdvapi32) {
-        API.LdrLoadDll(0, 0, &us, &pAdvapi32);
+        API.LdrLoadDll(0, 0, &us, (void**)&pAdvapi32);
     }
 
     if (!pSystemFunction032) {
         char name[] = "SystemFunction032";
-        ANSI_STRING u = { 18, 19, name };
+        ANSI_STRING u = { 18, 19, (uint8_t*)name };
 
-        API.LdrGetProcedureAddress(pAdvapi32, &u, 0, &pSystemFunction032);
+        API.LdrGetProcedureAddress(pAdvapi32, &u, 0, (void**)&pSystemFunction032);
     }
 
     struct CONTEXT OriginCtx = { 0 };
@@ -58,7 +58,7 @@ void SleepObf(uint32_t time) {
     struct CONTEXT ProtRX = { 0 };
     struct CONTEXT Awaking = { 0 };
 
-    // ¥¥Ω® Timer ∂”¡–
+    // ÂàõÂª∫ Timer ÈòüÂàó
     void* hTimerQueue;
     if (API.RtlCreateTimerQueue(&hTimerQueue) >= 0 ) {
         if (API.NtCreateEvent(&EvtWait, 0x1F0003, 0, NotificationEvent, false) >= 0 &&
@@ -73,7 +73,7 @@ void SleepObf(uint32_t time) {
 
                 OriginCtx.Rsp -= 8;
 
-                // ø™ º≤º÷√ÀØ√ﬂªÏœ˝
+                // ÂºÄÂßãÂ∏ÉÁΩÆÁù°Áú†Ê∑∑Ê∑Ü
                 MemCopy(&ProtRW, &OriginCtx, sizeof(struct CONTEXT));
                 MemCopy(&Encode, &OriginCtx, sizeof(struct CONTEXT));
                 MemCopy(&ToSleep, &OriginCtx, sizeof(struct CONTEXT));
@@ -82,38 +82,38 @@ void SleepObf(uint32_t time) {
                 MemCopy(&Awaking, &OriginCtx, sizeof(struct CONTEXT));
 
                 uint64_t ProtVal = 0;
-                ProtRW.Rip = API.VirtualProtect;
-                ProtRW.Rcx = Text.addr;
+                ProtRW.Rip = (uint64_t)API.VirtualProtect;
+                ProtRW.Rcx = (uint64_t)Text.addr;
                 ProtRW.Rdx = Text.size;
                 ProtRW.R8 = PAGE_READWRITE;
-                ProtRW.R9 = &ProtVal;
+                ProtRW.R9 = (uint64_t)&ProtVal;
 
                 USTRING t = { Text.size, Text.size, Text.addr };
 
-                Encode.Rip = pSystemFunction032;
-                Encode.Rcx = &t;
-                Encode.Rdx = &key;
+                Encode.Rip = (uint64_t)pSystemFunction032;
+                Encode.Rcx = (uint64_t)&t;
+                Encode.Rdx = (uint64_t)&key;
 
-                ToSleep.Rip = API.WaitForSingleObjectEx;
-                ToSleep.Rcx = -1;
+                ToSleep.Rip = (uint64_t)API.WaitForSingleObjectEx;
+                ToSleep.Rcx = (uint64_t)-1;
                 ToSleep.Rdx = time;
                 ToSleep.R8 = false;
 
-                Decode.Rip = pSystemFunction032;
-                Decode.Rcx = &t;
-                Decode.Rdx = &key;
+                Decode.Rip = (uint64_t)pSystemFunction032;
+                Decode.Rcx = (uint64_t)&t;
+                Decode.Rdx = (uint64_t)&key;
 
-                ProtRX.Rip = API.VirtualProtect;
-                ProtRX.Rcx = Text.addr;
+                ProtRX.Rip = (uint64_t)API.VirtualProtect;
+                ProtRX.Rcx = (uint64_t)Text.addr;
                 ProtRX.Rdx = Text.size;
                 ProtRX.R8 = PAGE_EXECUTE_READ;
-                ProtRX.R9 = &ProtVal;
+                ProtRX.R9 = (uint64_t)&ProtVal;
 
-                Awaking.Rip = API.NtSetEvent;
-                Awaking.Rcx = EvtAwake;
+                Awaking.Rip = (uint64_t)API.NtSetEvent;
+                Awaking.Rcx = (uint64_t)EvtAwake;
                 Awaking.Rdx = 0;
 
-                //  π”√ NtContinue ¿¥¥•∑¢∏˜÷÷»ŒŒÒ
+                // ‰ΩøÁî® NtContinue Êù•Ëß¶ÂèëÂêÑÁßç‰ªªÂä°
                 API.RtlCreateTimer(hTimerQueue, &hTimer[2], (WAITORTIMERCALLBACK)API.NtContinue, &ProtRW, 100, 0, 0x00000020);
                 API.RtlCreateTimer(hTimerQueue, &hTimer[3], (WAITORTIMERCALLBACK)API.NtContinue, &Encode, 200, 0, 0x00000020);
                 API.RtlCreateTimer(hTimerQueue, &hTimer[4], (WAITORTIMERCALLBACK)API.NtContinue, &ToSleep, 300, 0, 0x00000020);
@@ -121,7 +121,7 @@ void SleepObf(uint32_t time) {
                 API.RtlCreateTimer(hTimerQueue, &hTimer[6], (WAITORTIMERCALLBACK)API.NtContinue, &ProtRX, 500, 0, 0x00000020);
                 API.RtlCreateTimer(hTimerQueue, &hTimer[7], (WAITORTIMERCALLBACK)API.NtContinue, &Awaking, 600, 0, 0x00000020);
 
-                // µ»¥˝»ŒŒÒÕÍ≥…
+                // Á≠âÂæÖ‰ªªÂä°ÂÆåÊàê
                 API.WaitForSingleObjectEx(EvtAwake, 0xFFFFFFFF, false);
             }
             if (EvtWait) {
@@ -134,7 +134,7 @@ void SleepObf(uint32_t time) {
             }
         }
         if (hTimerQueue) {
-            API.RtlDeleteTimerQueueEx(hTimerQueue, -1);
+            API.RtlDeleteTimerQueueEx(hTimerQueue, (void*)(uint64_t)-1);
             hTimerQueue = 0;
         }
     }

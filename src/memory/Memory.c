@@ -2,17 +2,17 @@
 #include "Globals.h"
 
 /**
- * @brief ÉêÇë¿É¶Á¿ÉĞ´ÄÚ´æ
+ * @brief ç”³è¯·å¯è¯»å¯å†™å†…å­˜
  *
- * @param[in]  size  ÉêÇëÄÚ´æµÄ´óĞ¡
+ * @param[in]  size  ç”³è¯·å†…å­˜çš„å¤§å°
  *
- * @return uint8_t*  ³É¹¦·µ»ØµØÖ·£¬Ê§°Ü·µ»Ø 0
+ * @return uint8_t*  æˆåŠŸè¿”å›åœ°å€ï¼Œå¤±è´¥è¿”å› 0
  */
 uint8_t* MemAlloc(uint64_t size) {
     uint8_t* Address = 0;
     uint64_t MemSize = size;
 
-    if (API.NtAllocateVirtualMemory(-1, &Address, 0, &MemSize, 0x3000, 0x04) == 0) {
+    if (API.NtAllocateVirtualMemory((uint8_t*)(uint64_t)-1, &Address, 0, &MemSize, 0x3000, 0x04) == 0) {
         return Address;
     }
 
@@ -21,20 +21,20 @@ uint8_t* MemAlloc(uint64_t size) {
 
 
 /**
- * @brief ĞŞ¸ÄÖ¸¶¨ÄÚ´æÈ¨ÏŞ
+ * @brief ä¿®æ”¹æŒ‡å®šå†…å­˜æƒé™
  *
- * @param[in]  addr  ÄÚ´æµØÖ·
- * @param[in]  size  Ö¸¶¨µÄ´óĞ¡
- * @param[in]  perm  È¨ÏŞ
+ * @param[in]  addr  å†…å­˜åœ°å€
+ * @param[in]  size  æŒ‡å®šçš„å¤§å°
+ * @param[in]  perm  æƒé™
  *
- * @return bool  ³É¹¦·µ»Ø true £¬Ê§°Ü·µ»Ø false
+ * @return bool  æˆåŠŸè¿”å› true ï¼Œå¤±è´¥è¿”å› false
  */
 bool MemChg(uint8_t* addr, uint64_t size, uint32_t perm) {
     uint32_t old = 0;
     uint8_t* Address = addr;
     uint64_t MemSize = size;
 
-    if (API.NtProtectVirtualMemory(-1, &Address, &MemSize, perm, &old) == 0) {
+    if (API.NtProtectVirtualMemory((uint8_t*)(uint64_t)-1, &Address, &MemSize, perm, &old) == 0) {
         return true;
     }
 
@@ -43,26 +43,26 @@ bool MemChg(uint8_t* addr, uint64_t size, uint32_t perm) {
 
 
 /**
- * @brief ×ÔÊµÏÖ memcpy
+ * @brief è‡ªå®ç° memcpy
  *
- * @param[in]  taddr  Ä¿±êµØÖ·
- * @param[in]  oaddr  Ô´µØÖ·
- * @param[in]  size   Ö¸¶¨µÄ´óĞ¡
+ * @param[in]  taddr  ç›®æ ‡åœ°å€
+ * @param[in]  oaddr  æºåœ°å€
+ * @param[in]  size   æŒ‡å®šçš„å¤§å°
  */
-void MemCopy(uint8_t* taddr, uint8_t* oaddr, uint64_t size) {
+void MemCopy(void* taddr, const void* oaddr, uint64_t size) {
     __movsb((unsigned char*)taddr, (const unsigned char*)oaddr, size);
 }
 
 
 /**
- * @brief ÊÍ·ÅÉêÇëµÄÄÚ´æ
+ * @brief é‡Šæ”¾ç”³è¯·çš„å†…å­˜
  *
- * @param[in]  addr  ÄÚ´æµØÖ·
+ * @param[in]  addr  å†…å­˜åœ°å€
  *
  */
 bool MemFree(uint8_t** addr) {
     uint64_t Size = 0;
-    if (API.NtFreeVirtualMemory(-1, (void**)addr, &Size, 0x8000) >= 0 ) {
+    if (API.NtFreeVirtualMemory((void*)(uint64_t)-1, (void**)addr, &Size, 0x8000) >= 0 ) {
         return true;
     }
 
@@ -87,7 +87,7 @@ static uint8_t* find_m2(uint8_t* hay, uint64_t n, uint8_t a, uint8_t b) {
     uint64_t i = 0;
     __m128i na = _mm_set1_epi8((char)a);
     __m128i nb = _mm_set1_epi8((char)b);
-    /* i+17<=n£ºv1 ´Ó hay[i+1] ¶Á 16 ×Ö½Ú£¬±ØĞë i+16 <= n-1 */
+    /* i+17<=nï¼šv1 ä» hay[i+1] è¯» 16 å­—èŠ‚ï¼Œå¿…é¡» i+16 <= n-1 */
     for (; i + 17 <= n; i += 16) {
         __m128i v0 = _mm_loadu_si128((const __m128i*)(hay + i));
         __m128i v1 = _mm_loadu_si128((const __m128i*)(hay + i + 1));
@@ -100,8 +100,8 @@ static uint8_t* find_m2(uint8_t* hay, uint64_t n, uint8_t a, uint8_t b) {
     return 0;
 }
 
-/* ---------------- m ¡Ê [3,8]£ºÈ«Í¬Ä£Ê½£¨Èç 90 90 90... / CC CC CC...£©---------------- */
-/* Ã¿ 16 ×Ö½Ú×ö m-1 ´ÎÒÆÎ» and£¬Ò»´Î´¦Àí 16 ¸öºòÑ¡£¬±ÈÖğºòÑ¡¿ìµÃ¶à */
+/* ---------------- m âˆˆ [3,8]ï¼šå…¨åŒæ¨¡å¼ï¼ˆå¦‚ 90 90 90... / CC CC CC...ï¼‰---------------- */
+/* æ¯ 16 å­—èŠ‚åš m-1 æ¬¡ç§»ä½ andï¼Œä¸€æ¬¡å¤„ç† 16 ä¸ªå€™é€‰ï¼Œæ¯”é€å€™é€‰å¿«å¾—å¤š */
 static uint8_t* find_uniform(uint8_t* hay, uint64_t n, uint8_t c, uint32_t m) {
     uint64_t i = 0;
     __m128i needle = _mm_set1_epi8((char)c);
@@ -121,10 +121,10 @@ static uint8_t* find_uniform(uint8_t* hay, uint64_t n, uint8_t c, uint32_t m) {
     return 0;
 }
 
-/* ---------------- m ¡Ê [3,8]£ºÏ¡ÓĞ×Ö½ÚÃªµã ---------------- */
+/* ---------------- m âˆˆ [3,8]ï¼šç¨€æœ‰å­—èŠ‚é”šç‚¹ ---------------- */
 static void pick_anchor(const uint8_t* pat, uint32_t m,
     uint32_t* apos_out, uint8_t* anchor_out) {
-    uint32_t freq[256] = { 0 };          /* 1 KB Õ»£¬·Ç±ê×¼¿â */
+    uint32_t freq[256] = { 0 };          /* 1 KB æ ˆï¼Œéæ ‡å‡†åº“ */
     uint32_t i, best;
     for (i = 0; i < m; ++i) ++freq[pat[i]];
     *anchor_out = pat[0]; *apos_out = 0; best = freq[pat[0]];
@@ -141,7 +141,7 @@ static uint8_t* find_anchor(uint8_t* hay, uint64_t n,
     const uint8_t* pat, uint32_t m,
     uint8_t anchor, uint32_t apos,
     uint64_t pat64, uint64_t mask64) {
-    uint64_t last = n - m;              /* ×îºóÒ»¸öºÏ·¨Æğµã */
+    uint64_t last = n - m;              /* æœ€åä¸€ä¸ªåˆæ³•èµ·ç‚¹ */
     uint64_t i = 0;
     __m128i needle = _mm_set1_epi8((char)anchor);
 
@@ -152,19 +152,19 @@ static uint8_t* find_anchor(uint8_t* hay, uint64_t n,
             unsigned long bit;
             uint64_t off, start;
             _BitScanForward(&bit, bits);
-            bits &= bits - 1;           /* Çå×îµÍÖÃÎ» */
+            bits &= bits - 1;           /* æ¸…æœ€ä½ç½®ä½ */
             off = i + bit;
-            if (off < apos) continue;   /* ÃªµãÎ»ÖÃÓ³Éäµ½¸ºÆğµã£¬Ìø¹ı */
+            if (off < apos) continue;   /* é”šç‚¹ä½ç½®æ˜ å°„åˆ°è´Ÿèµ·ç‚¹ï¼Œè·³è¿‡ */
             start = off - apos;
-            if (start > last) return 0; /* ºóĞøÃªµãÖ»»á¸ü¿¿ºó£¬Ö±½ÓÍË³ö */
+            if (start > last) return 0; /* åç»­é”šç‚¹åªä¼šæ›´é åï¼Œç›´æ¥é€€å‡º */
             if (start + 8 <= n) {
-                /* Ò»´ÎÎ´¶ÔÆë¶Á 8 ×Ö½Ú + ÑÚÂë±È½Ï£¬O(1) ÑéÖ¤ */
+                /* ä¸€æ¬¡æœªå¯¹é½è¯» 8 å­—èŠ‚ + æ©ç æ¯”è¾ƒï¼ŒO(1) éªŒè¯ */
                 uint64_t got = (uint64_t)_mm_cvtsi128_si64(
                     _mm_loadl_epi64((const __m128i*)(hay + start)));
                 if ((got & mask64) == pat64) return hay + start;
             }
             else {
-                /* Ä©Î²Ê£Óà < 8 ×Ö½Ú£¬Öğ×Ö½ÚÑéÖ¤£¨start + m <= n ±£Ö¤°²È«£© */
+                /* æœ«å°¾å‰©ä½™ < 8 å­—èŠ‚ï¼Œé€å­—èŠ‚éªŒè¯ï¼ˆstart + m <= n ä¿è¯å®‰å…¨ï¼‰ */
                 uint32_t k; int ok = 1;
                 for (k = 0; k < m; ++k)
                     if (hay[start + k] != pat[k]) { ok = 0; break; }
@@ -188,13 +188,13 @@ static uint8_t* find_anchor(uint8_t* hay, uint64_t n,
 
 
 /**
- * @brief ÔÚÖ¸¶¨ÄÚ´æ·¶Î§Ñ°ÕÒ gadget
+ * @brief åœ¨æŒ‡å®šå†…å­˜èŒƒå›´å¯»æ‰¾ gadget
  *
- * @param[in]  addr  ËÑË÷ÆğÊ¼µØÖ·
- * @param[in]  size  ËÑË÷µÄ·¶Î§´óĞ¡
- * @param[in]  gi    ËÑË÷Ä¿±êµÄĞÅÏ¢
+ * @param[in]  addr  æœç´¢èµ·å§‹åœ°å€
+ * @param[in]  size  æœç´¢çš„èŒƒå›´å¤§å°
+ * @param[in]  gi    æœç´¢ç›®æ ‡çš„ä¿¡æ¯
  *
- * @return uint8_t*  ³É¹¦·µ»ØµØÖ·£¬Ê§°Ü·µ»Ø 0
+ * @return uint8_t*  æˆåŠŸè¿”å›åœ°å€ï¼Œå¤±è´¥è¿”å› 0
  */
 uint8_t* FindGadget(SectionInfo* sec, GadgetInfo* gi) {
     uint8_t* addr = sec->addr;
@@ -213,15 +213,15 @@ uint8_t* FindGadget(SectionInfo* sec, GadgetInfo* gi) {
     n = size;
     pat = gi->gadget;
     mask = (m == 8) ? ~0ULL : ((1ULL << (m * 8)) - 1);
-    pat &= mask;                        /* Çåµô gadget ¸ßÎ»À¬»ø×Ö½Ú */
+    pat &= mask;                        /* æ¸…æ‰ gadget é«˜ä½åƒåœ¾å­—èŠ‚ */
 
-    /* x86 Ğ¡¶Ë²ğ·Ö£ºpat_bytes[0] ¾ÍÊÇ gadget ×îµÍ×Ö½Ú */
+    /* x86 å°ç«¯æ‹†åˆ†ï¼špat_bytes[0] å°±æ˜¯ gadget æœ€ä½å­—èŠ‚ */
     for (i = 0; i < m; ++i) pat_bytes[i] = (uint8_t)(pat >> (8 * i));
 
     if (m == 1) return find_m1(addr, n, pat_bytes[0]);
     if (m == 2) return find_m2(addr, n, pat_bytes[0], pat_bytes[1]);
 
-    /* È«Í¬Ä£Ê½×¨ÓÃÂ·¾¶ */
+    /* å…¨åŒæ¨¡å¼ä¸“ç”¨è·¯å¾„ */
     uniform = 1;
     for (i = 1; i < m; ++i)
         if (pat_bytes[i] != pat_bytes[0]) { uniform = 0; break; }

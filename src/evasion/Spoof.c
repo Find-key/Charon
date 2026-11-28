@@ -2,59 +2,21 @@
 #include "Memory.h"
 #include "Globals.h"
 
-GadgetInfo gi = { 2, 0x23ff };		// jmp rbx
+GadgetInfo gi = { 2, 0x23ff };		// jmp qword ptr [rbx]
 void* gad = 0;
 
 /**
- * @brief Í¨¹ı¸²¸Çµ±Ç°º¯ÊıµÄÎªÁãÀ´×èÖ¹Õ»»ØËİ
+ * @brief åˆå§‹åŒ–ç”¨äºè°ƒç”¨æ ˆæ··æ·†çš„ ntdll gadget åœ°å€
  *
- * @param[in]  func  Òªµ÷ÓÃµÄº¯ÊıµØÖ·
- * @param[in]  para  ²ÎÊı½á¹¹Ìå
- *
- * @return uint64_t  ³É¹¦·µ»Øµ÷ÓÃº¯ÊıµÄ·µ»ØÖµ£¬Ê§°Ü·µ»Ø 0
+ * @return void*  æˆåŠŸè¿”å› gadget åœ°å€ï¼Œå¤±è´¥è¿”å› 0
  */
-uint64_t ShadowCall(uint8_t* func, Parameter* para) {
+void* InitSpoofGadget(void) {
 	if (gad == 0) {
 		SectionInfo NtText = { 0 };
 		if (GetSectionAddrByName(pNtdll, ".text", &NtText)) {
 			gad = FindGadget(&NtText, &gi);
-		} else {
-			return 0;
 		}
 	}
 
-	Spoof(func, para);
-
-
-	void* ReturnAddress = _ReturnAddress();
-	*(void**)_AddressOfReturnAddress() = 0;
-	uint64_t result = 0;
-	switch (para->NumberOfParameter) {
-		case 0:
-			result = ((func0)func)();
-			break;
-		case 1:
-			result = ((func1)func)(para->Par[0]);
-			break;
-		case 2:
-			result = ((func2)func)(para->Par[0], para->Par[1]);
-			break;
-		case 3:
-			result = ((func3)func)(para->Par[0], para->Par[1], para->Par[2]);
-			break;
-		case 4:
-			result = ((func4)func)(para->Par[0], para->Par[1], para->Par[2], para->Par[3]);
-			break;
-		case 5:
-			result = ((func5)func)(para->Par[0], para->Par[1], para->Par[2], para->Par[3], para->Par[4]);
-			break;
-		case 6:
-			result = ((func6)func)(para->Par[0], para->Par[1], para->Par[2], para->Par[3], para->Par[4], para->Par[5]);
-			break;
-		default:
-			break;
-	}
-
-	*(void**)_AddressOfReturnAddress() = ReturnAddress;
-	return result;
+	return gad;
 }

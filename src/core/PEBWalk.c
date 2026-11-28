@@ -7,7 +7,7 @@ uint8_t* LdrAddress = 0;
 uint8_t* InLoadOrderModuleListAddress = 0;
 
 /**
- * @brief »ñÈ¡ PE/DLL µÄÖ¸¶¨½ÚµÄµØÖ·
+ * @brief è·å– PE/DLL çš„æŒ‡å®šèŠ‚çš„åœ°å€
  */
 bool GetSectionAddrByName(uint8_t* img, const char* name, SectionInfo* sec) {
 	if (img && name) {
@@ -16,9 +16,9 @@ bool GetSectionAddrByName(uint8_t* img, const char* name, SectionInfo* sec) {
 		uint8_t* SectionsTable = *(uint16_t*)(NtHeader + 4 + 0x10) + 4 + 20 + NtHeader;
 		for (int i = 0; i < NumberOfSections; i++) {
 			/*
-			 * Í¨¹ı±È¶Ô SectionsTable µÄÃ¿Ò»ÏîµÄ SectionName ×Ö¶ÎÀ´È·¶¨Ïî
+			 * é€šè¿‡æ¯”å¯¹ SectionsTable çš„æ¯ä¸€é¡¹çš„ SectionName å­—æ®µæ¥ç¡®å®šé¡¹
 			 */
-			if (CmpStrsIgnCase(name, SectionsTable + i * 0x28)) {
+			if (CmpStrsIgnCase(name, (const char*)(SectionsTable + i * 0x28))) {
 				sec->addr = *(uint32_t*)(SectionsTable + 0x28 * i + 0xC) + img;
 				sec->size = *(uint32_t*)(SectionsTable + 0x28 * i + 0x8);
 				return true;
@@ -31,7 +31,7 @@ bool GetSectionAddrByName(uint8_t* img, const char* name, SectionInfo* sec) {
 
 
 /**
- * @brief ³õÊ¼»¯ PEB¡¢Ldr¡¢ InLoadOrderModuleList µØÖ·
+ * @brief åˆå§‹åŒ– PEBã€Ldrã€ InLoadOrderModuleList åœ°å€
  */
 void PLIInit() {
 	PEBAddress = (uint8_t*)__readgsqword(0x60);
@@ -49,18 +49,18 @@ void PLIInit() {
 
 
 /**
- * @brief Í¨¹ı¶¯Ì¬Á´½Ó¿â£¨DLL) µÄÃû³ÆÀ´»ñÈ¡ÔÚÄÚ´æÖĞµÄ»ùµØÖ·
+ * @brief é€šè¿‡åŠ¨æ€é“¾æ¥åº“ï¼ˆDLL) çš„åç§°æ¥è·å–åœ¨å†…å­˜ä¸­çš„åŸºåœ°å€
  * 
- * @details ²»¶Ï±È¶Ô InLoadOrderModuleList ÖĞÃ¿Ò»ÏîµÄ BaseDllName µÄÖµ
+ * @details ä¸æ–­æ¯”å¯¹ InLoadOrderModuleList ä¸­æ¯ä¸€é¡¹çš„ BaseDllName çš„å€¼
  * 
- * @param[in]  dllname  ¶¯Ì¬Á´½Ó¿âµÄÃû³Æ
+ * @param[in]  dllname  åŠ¨æ€é“¾æ¥åº“çš„åç§°
  * 
- * @return uint8_t*  ³É¹¦·µ»Ø¶¯Ì¬Á´½Ó¿âµØÖ·£¬Ê§°Ü·µ»Ø 0
+ * @return uint8_t*  æˆåŠŸè¿”å›åŠ¨æ€é“¾æ¥åº“åœ°å€ï¼Œå¤±è´¥è¿”å› 0
  */
 uint8_t* GetDLLBaseAddrByName(const char* dllname) {
 	uint8_t* ModuleAddress = InLoadOrderModuleListAddress;
 	do {
-		if (CmpStrAndUniIgnCase(dllname, *(char**)(ModuleAddress + 0x60))) {
+		if (CmpStrAndUniIgnCase(dllname, *(const short**)(ModuleAddress + 0x60))) {
 			return *(uint8_t**)(ModuleAddress + 0x30);
 		}
 		ModuleAddress = *(uint8_t**)(ModuleAddress);
@@ -71,16 +71,16 @@ uint8_t* GetDLLBaseAddrByName(const char* dllname) {
 
 
 /**
- * @brief Í¨¹ı¶¯Ì¬Á´½Ó¿â£¨DLL) Ãû³ÆµÄ¹şÏ£ÖµÀ´»ñÈ¡ÔÚÄÚ´æÖĞµÄ»ùµØÖ·
+ * @brief é€šè¿‡åŠ¨æ€é“¾æ¥åº“ï¼ˆDLL) åç§°çš„å“ˆå¸Œå€¼æ¥è·å–åœ¨å†…å­˜ä¸­çš„åŸºåœ°å€
  *
- * @param[in]  hash  ¶¯Ì¬Á´½Ó¿âÃû³ÆµÄ¹şÏ£Öµ
+ * @param[in]  hash  åŠ¨æ€é“¾æ¥åº“åç§°çš„å“ˆå¸Œå€¼
  *
- * @return uint8_t*  ³É¹¦·µ»Ø¶¯Ì¬Á´½Ó¿âµØÖ·£¬Ê§°Ü·µ»Ø 0
+ * @return uint8_t*  æˆåŠŸè¿”å›åŠ¨æ€é“¾æ¥åº“åœ°å€ï¼Œå¤±è´¥è¿”å› 0
  */
 uint8_t* GetDLLBaseAddrByHash(uint64_t hash) {
 	uint8_t* ModuleAddress = InLoadOrderModuleListAddress;
 	do {
-		if (hash == HashUni(*(char**)(ModuleAddress + 0x60))) {
+		if (hash == HashUni(*(const short**)(ModuleAddress + 0x60))) {
 			return *(uint8_t**)(ModuleAddress + 0x30);
 		}
 		ModuleAddress = *(uint8_t**)(ModuleAddress);
@@ -91,14 +91,14 @@ uint8_t* GetDLLBaseAddrByHash(uint64_t hash) {
 
 
 /**
- * @brief ¸ù¾İº¯ÊıÃû³Æ´Ó¶¯Ì¬Á´½Ó¿âÖĞ»ñÈ¡º¯ÊıµØÖ·
+ * @brief æ ¹æ®å‡½æ•°åç§°ä»åŠ¨æ€é“¾æ¥åº“ä¸­è·å–å‡½æ•°åœ°å€
  * 
- * @details ½âÎö¶¯Ì¬Á´½Ó¿âµÄµ¼³öµØÖ·±í£¬±È¶Ôµ¼³öµÄº¯ÊıÃû
+ * @details è§£æåŠ¨æ€é“¾æ¥åº“çš„å¯¼å‡ºåœ°å€è¡¨ï¼Œæ¯”å¯¹å¯¼å‡ºçš„å‡½æ•°å
  *
- * @param[in]  dll  ¶¯Ì¬Á´½Ó¿âµØÖ·
- * @param[in]  funcname  º¯ÊıÃû³Æ
+ * @param[in]  dll  åŠ¨æ€é“¾æ¥åº“åœ°å€
+ * @param[in]  funcname  å‡½æ•°åç§°
  *
- * @return uint8_t*  ³É¹¦·µ»Øº¯ÊıµØÖ·£¬Ê§°Ü·µ»Ø 0
+ * @return uint8_t*  æˆåŠŸè¿”å›å‡½æ•°åœ°å€ï¼Œå¤±è´¥è¿”å› 0
  */
 uint8_t* GetFuncAddrByName(uint8_t* dll, const char* funcname) {
 	uint8_t* NTHeaderAddress = *(uint32_t*)(dll + 0x3C) + dll;
@@ -110,11 +110,11 @@ uint8_t* GetFuncAddrByName(uint8_t* dll, const char* funcname) {
 	uint32_t* AddressOfNames = (uint32_t*)(*(uint32_t*)(EATAddress + 0x20) + dll);
 	uint16_t* AddressOfNameOrdinals = (uint16_t*)(*(uint32_t*)(EATAddress + 0x24) + dll);
 
-	for (int i = 0; i < NumberOfNames; i++) {
+	for (uint32_t i = 0; i < NumberOfNames; i++) {
 		if (CmpStrsIgnCase(funcname, (char*)(AddressOfNames[i] + dll))) {
 			uint8_t* addr = (uint8_t*)(AddressOfFunctions[AddressOfNameOrdinals[i]] + dll);
 			if (EATAddress <= addr && addr <= EATAddress + EATSize) {
-				// TODO: µ¼Èë×ª·¢
+				// TODO: å¯¼å…¥è½¬å‘
 				return 0;
 			}
 
@@ -128,12 +128,12 @@ uint8_t* GetFuncAddrByName(uint8_t* dll, const char* funcname) {
 
 
 /**
- * @brief ¸ù¾İº¯ÊıÃû³ÆµÄ¹şÏ£Öµ´Ó¶¯Ì¬Á´½Ó¿âÖĞ»ñÈ¡º¯ÊıµØÖ·
+ * @brief æ ¹æ®å‡½æ•°åç§°çš„å“ˆå¸Œå€¼ä»åŠ¨æ€é“¾æ¥åº“ä¸­è·å–å‡½æ•°åœ°å€
  *
- * @param[in]  dll  ¶¯Ì¬Á´½Ó¿âµØÖ·
- * @param[in]  hash  º¯ÊıÃû³ÆµÄ¹şÏ£Öµ
+ * @param[in]  dll  åŠ¨æ€é“¾æ¥åº“åœ°å€
+ * @param[in]  hash  å‡½æ•°åç§°çš„å“ˆå¸Œå€¼
  *
- * @return uint8_t*  ³É¹¦·µ»Øº¯ÊıµØÖ·£¬Ê§°Ü·µ»Ø 0
+ * @return uint8_t*  æˆåŠŸè¿”å›å‡½æ•°åœ°å€ï¼Œå¤±è´¥è¿”å› 0
  */
 uint8_t* GetFuncAddrByHash(uint8_t* dll, uint64_t hash) {
 	uint8_t* NTHeaderAddress = *(uint32_t*)(dll + 0x3C) + dll;
@@ -145,11 +145,11 @@ uint8_t* GetFuncAddrByHash(uint8_t* dll, uint64_t hash) {
 	uint32_t* AddressOfNames = (uint32_t*)(*(uint32_t*)(EATAddress + 0x20) + dll);
 	uint16_t* AddressOfNameOrdinals = (uint16_t*)(*(uint32_t*)(EATAddress + 0x24) + dll);
 
-	for (int i = 0; i < NumberOfNames; i++) {
-		if (hash == HashUni(AddressOfNames[i] + dll)) {
+	for (uint32_t i = 0; i < NumberOfNames; i++) {
+		if (hash == Hash((const char*)(AddressOfNames[i] + dll))) {
 			uint8_t* addr = (uint8_t*)(AddressOfFunctions[AddressOfNameOrdinals[i]] + dll);
 			if (EATAddress <= addr && addr <= EATAddress + EATSize) {
-				// TODO: µ¼Èë×ª·¢
+				// TODO: å¯¼å…¥è½¬å‘
 				return 0;
 			}
 
@@ -162,12 +162,12 @@ uint8_t* GetFuncAddrByHash(uint8_t* dll, uint64_t hash) {
 
 
 /**
- * @brief ¸ù¾İµ¼³öº¯ÊıµÄĞòºÅ´Ó¶¯Ì¬Á´½Ó¿âÖĞ»ñÈ¡º¯ÊıµØÖ·
+ * @brief æ ¹æ®å¯¼å‡ºå‡½æ•°çš„åºå·ä»åŠ¨æ€é“¾æ¥åº“ä¸­è·å–å‡½æ•°åœ°å€
  *
- * @param[in]  dll  ¶¯Ì¬Á´½Ó¿âµØÖ·
- * @param[in]  ordinal  µ¼³öº¯ÊıµÄĞòºÅ£¨´Ó 1 ¿ªÊ¼£©
+ * @param[in]  dll  åŠ¨æ€é“¾æ¥åº“åœ°å€
+ * @param[in]  ordinal  å¯¼å‡ºå‡½æ•°çš„åºå·ï¼ˆä» 1 å¼€å§‹ï¼‰
  *
- * @return uint8_t*  ³É¹¦·µ»Øº¯ÊıµØÖ·£¬Ê§°Ü·µ»Ø 0
+ * @return uint8_t*  æˆåŠŸè¿”å›å‡½æ•°åœ°å€ï¼Œå¤±è´¥è¿”å› 0
  */
 uint8_t* GetFuncAddrByOrdinal(uint8_t* dll, uint32_t ordinal) {
 	uint8_t* NTHeaderAddress = *(uint32_t*)(dll + 0x3C) + dll;

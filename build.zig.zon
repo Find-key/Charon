@@ -1,0 +1,12 @@
+.{
+    .name = .Charon,
+    .version = "0.1.0",
+    .fingerprint = 0xdccf28265f8c0b3,
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "include",
+        "src",
+    },
+}

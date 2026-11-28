@@ -34,8 +34,8 @@ int Test() {
 
     for (uint32_t i = 0; i < 3; i++) {
         printf("Sleep loop %d\n", i + 1);
-        Parameter p = { 1, 1000 };
-        ShadowCall(SleepObf, &p);
+        Parameter p = { 1, { 1000 } };
+        ShadowCall((uint8_t*)SleepObf, &p);
     }
 
 
@@ -70,7 +70,7 @@ int Test() {
     sc.code = buf;
     sc.len = sizeof(buf);
 
-    RemoteThreadInject(844, &sc);//²âÊÔÓÃ pid
+    RemoteThreadInject(844, &sc);//æµ‹è¯•ç”¨ pid
 
     printf("SELFTEST: %s\n", failed ? "FAILED" : "PASSED");
     return failed ? 1 : 0;
