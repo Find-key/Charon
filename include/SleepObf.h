@@ -1,5 +1,5 @@
 #pragma once
 
-#include "Common.h"
+#include "WinTypes.h"
 
 VOID SleepObf(DWORD time);

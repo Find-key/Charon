@@ -9,11 +9,11 @@ typedef enum _API_MODULE_ID {
     MOD_COUNT
 } API_MODULE_ID;
 
-#define _CHARON_UNPACK_ARGS(...) __VA_ARGS__
+#define CHARON_UNPACK_ARGS(...) __VA_ARGS__
 
 /* 1. 展开所有动态 API 函数指针类型 (pfnXxx) */
 #define API_ENTRY(mod, ret, cc, name, args) \
-    typedef ret (cc* pfn##name)(_CHARON_UNPACK_ARGS args);
+    typedef ret (cc* pfn##name)(CHARON_UNPACK_ARGS args);
 #include "ApiTable.def"
 #undef API_ENTRY
 

@@ -1,4 +1,4 @@
-#include "Common.h"
+#include "WinApi.h"
 #include "Globals.h"
 #include "Memory.h"
 #include "PEBWalk.h"

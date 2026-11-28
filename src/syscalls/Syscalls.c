@@ -1,8 +1,8 @@
-#include <stdio.h>
-
 #include "Syscalls.h"
-#include "PEBWalk.h"
 #include "Globals.h"
+#include "PEBWalk.h"
+
+#include <stdio.h>
 
 /**
  * @brief 初始化 Syscall 的地址

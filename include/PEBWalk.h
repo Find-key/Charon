@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Common.h"
+#include "WinTypes.h"
 
 typedef struct _SectionInfo {
     PBYTE addr;

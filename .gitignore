@@ -2,6 +2,10 @@
 .zig-cache/
 zig-out/
 
+# 本地生成的 clangd 编译数据库
+compile_flags.txt
+compile_commands.json
+
 # 编译中间文件与目标程序
 *.obj
 *.o
@@ -14,3 +18,8 @@ zig-out/
 
 # 离线生成且可能包含测试 Payload 的文件
 include/generated/
+
+# 本地文档（不上传仓库）
+docs/HANDOFF.md
+docs/OVERVIEW.md
+docs/STYLE_GUIDE.md

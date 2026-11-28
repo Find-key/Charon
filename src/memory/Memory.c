@@ -267,8 +267,12 @@ PVOID FindGadget(SectionInfo* sec, GadgetInfo* gi) {
         pat_bytes[i] = (BYTE)(pat >> (8 * i));
     }
 
-    if (m == 1) return find_m1(addr, size, pat_bytes[0]);
-    if (m == 2) return find_m2(addr, size, pat_bytes[0], pat_bytes[1]);
+    if (m == 1) {
+        return find_m1(addr, size, pat_bytes[0]);
+    }
+    if (m == 2) {
+        return find_m2(addr, size, pat_bytes[0], pat_bytes[1]);
+    }
 
     /* 全同模式专用路径 */
     INT uniform = 1;

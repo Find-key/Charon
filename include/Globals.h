@@ -13,5 +13,4 @@ extern HMODULE     g_Modules[MOD_COUNT];
 #define pKernel32  (g_Modules[MOD_KERNEL32])
 #define pAdvapi32  (g_Modules[MOD_ADVAPI32])
 
-extern PBYTE       NtAddress;
 extern PBYTE       SyscallAddress;

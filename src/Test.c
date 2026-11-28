@@ -1,11 +1,11 @@
-#include <stdio.h>
-
 #include "Test.h"
 #include "Globals.h"
+#include "Inject.h"
 #include "PEBWalk.h"
 #include "SleepObf.h"
 #include "StackSpoof.h"
-#include "Inject.h"
+
+#include <stdio.h>
 
 int Test(VOID) {
     int failed = 0;

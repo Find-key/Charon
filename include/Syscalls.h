@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Common.h"
+#include "WinTypes.h"
 
 VOID SysInit(VOID);
 bool GetSSN(PVOID funcaddr, PWORD ssn);

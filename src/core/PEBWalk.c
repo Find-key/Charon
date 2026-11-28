@@ -124,7 +124,7 @@ PVOID GetFuncAddrByName(HMODULE dll, PCSTR funcname) {
         if (CmpStrsIgnCase(funcname, (PCSTR)(AddressOfNames[i] + base))) {
             PBYTE addr = (PBYTE)(AddressOfFunctions[AddressOfNameOrdinals[i]] + base);
             if (EATAddress <= addr && addr <= EATAddress + EATSize) {
-                // TODO: 导入转发
+                /* TODO: 导入转发 */
                 return NULL;
             }
 
@@ -162,7 +162,7 @@ PVOID GetFuncAddrByHash(HMODULE dll, DWORD64 hash) {
         if (hash == Hash((PCSTR)(AddressOfNames[i] + base))) {
             PBYTE addr = (PBYTE)(AddressOfFunctions[AddressOfNameOrdinals[i]] + base);
             if (EATAddress <= addr && addr <= EATAddress + EATSize) {
-                // TODO: 导入转发
+                /* TODO: 导入转发 */
                 return NULL;
             }
 

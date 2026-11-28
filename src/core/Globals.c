@@ -7,5 +7,4 @@ SectionInfo Text = { 0 };
 
 HMODULE     g_Modules[MOD_COUNT] = { 0 };
 
-PBYTE       NtAddress = NULL;
 PBYTE       SyscallAddress = NULL;

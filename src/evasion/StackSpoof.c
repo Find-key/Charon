@@ -1,9 +1,9 @@
 #include "StackSpoof.h"
-#include "Memory.h"
 #include "Globals.h"
+#include "Memory.h"
 
-GadgetInfo gi = { 2, 0x23ff }; /* jmp qword ptr [rbx] */
-PVOID gad = NULL;
+static GadgetInfo g_JmpRbxGadget = { 2, 0x23ff }; /* jmp qword ptr [rbx] */
+PVOID gad = NULL; /* 由 StackSpoof.S 通过 .extern 引用 */
 
 /**
  * @brief 初始化用于调用栈混淆的 ntdll gadget 地址
@@ -14,7 +14,7 @@ PVOID InitSpoofGadget(VOID) {
     if (gad == NULL) {
         SectionInfo NtText = { 0 };
         if (GetSectionAddrByName(pNtdll, ".text", &NtText)) {
-            gad = FindGadget(&NtText, &gi);
+            gad = FindGadget(&NtText, &g_JmpRbxGadget);
         }
     }
 

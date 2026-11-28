@@ -289,3 +289,18 @@ typedef VOID (NTAPI* WAITORTIMERCALLBACKFUNC)(
     BOOLEAN TimerOrWaitFired
 );
 typedef WAITORTIMERCALLBACKFUNC WAITORTIMERCALLBACK;
+
+/* ==================== 内存与进程访问常量 ==================== */
+static const DWORD PAGE_READWRITE         = 0x04;
+static const DWORD PAGE_EXECUTE_READ      = 0x20;
+static const DWORD PAGE_EXECUTE_READWRITE = 0x40;
+
+static const DWORD MEM_COMMIT             = 0x1000;
+static const DWORD MEM_RESERVE            = 0x2000;
+static const DWORD MEM_RELEASE            = 0x8000;
+
+static const ACCESS_MASK PROCESS_CREATE_THREAD = 0x0002;
+static const ACCESS_MASK PROCESS_VM_OPERATION  = 0x0008;
+static const ACCESS_MASK PROCESS_VM_WRITE      = 0x0020;
+
+static const ACCESS_MASK THREAD_ALL_ACCESS     = 0x001FFFFF;

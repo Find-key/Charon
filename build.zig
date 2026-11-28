@@ -37,7 +37,7 @@ pub fn build(b: *std.Build) void {
             "src/core/NativeUtils.c",
             "src/core/PEBWalk.c",
             "src/evasion/SleepObf.c",
-            "src/evasion/Spoof.c",
+            "src/evasion/StackSpoof.c",
             "src/inject/Inject.c",
             "src/memory/Memory.c",
             "src/syscalls/Syscalls.c",
