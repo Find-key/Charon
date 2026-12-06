@@ -1,6 +1,10 @@
 #include "PEBWalk.h"
 #include "Globals.h"
 #include "NativeUtils.h"
+#include "generated/BuildConfig.h"
+#if CHARON_USE_HASH_API || CHARON_USE_HASH_MODULE || CHARON_USE_HASH_SECTION
+#include "generated/ApiHashes.h"
+#endif
 
 #define CHARON_MAX_FORWARD_DEPTH 16
 #define CHARON_MAX_DLL_NAME      260
@@ -22,6 +26,7 @@ static PBYTE LdrAddress = NULL;
 static PBYTE InLoadOrderListHead = NULL;
 
 static PVOID GetFuncAddrByNameImpl(HMODULE dll, PCSTR funcname, DWORD depth);
+static PVOID GetFuncAddrByHashImpl(HMODULE dll, DWORD64 hash, DWORD depth);
 static PVOID GetFuncAddrByOrdinalImpl(HMODULE dll, ULONG ordinal, DWORD depth);
 
 /**
@@ -77,13 +82,22 @@ static pfnLdrLoadDll GetLdrLoadDll(VOID) {
         return API.LdrLoadDll;
     }
 
+#if CHARON_USE_HASH_MODULE
+    HMODULE ntdll = pNtdll ? pNtdll : GetDLLBaseAddrByHash(CHARON_MOD_HASH_NTDLL);
+#else
     HMODULE ntdll = pNtdll ? pNtdll : GetDLLBaseAddrByName("ntdll.dll");
+#endif
     if (!ntdll) {
         return NULL;
     }
 
+#if CHARON_USE_HASH_API
+    /* 限制转发深度，防止在 LdrLoadDll 解析路径上触发重入 */
+    return (pfnLdrLoadDll)GetFuncAddrByHashImpl(ntdll, CHARON_HASH_LdrLoadDll, CHARON_MAX_FORWARD_DEPTH);
+#else
     /* 限制转发深度，防止在 LdrLoadDll 解析路径上触发重入 */
     return (pfnLdrLoadDll)GetFuncAddrByNameImpl(ntdll, "LdrLoadDll", CHARON_MAX_FORWARD_DEPTH);
+#endif
 }
 
 /**
@@ -274,6 +288,30 @@ static PVOID GetFuncAddrByOrdinalImpl(HMODULE dll, ULONG ordinal, DWORD depth) {
 }
 
 /**
+ * @brief 提取 PE 映像基址、节区数量及节表起始地址
+ */
+static bool GetSectionsTable(PVOID img, PBYTE* baseOut, WORD* countOut, PBYTE* tableOut) {
+    if (!img || !baseOut || !countOut || !tableOut) {
+        return false;
+    }
+
+    PBYTE base = (PBYTE)img;
+    if (*(PWORD)base != 0x5A4D) {
+        return false;
+    }
+
+    PBYTE ntHeader = *(PDWORD)(base + 0x3C) + base;
+    if (*(PDWORD)ntHeader != 0x00004550) {
+        return false;
+    }
+
+    *baseOut = base;
+    *countOut = *(PWORD)(ntHeader + 6);
+    *tableOut = *(PWORD)(ntHeader + 4 + 0x10) + 4 + 20 + ntHeader;
+    return true;
+}
+
+/**
  * @brief 获取 PE 映像中指定名称节区的内存地址与大小
  *
  * @param[in]   img   PE 映像基址
@@ -283,18 +321,47 @@ static PVOID GetFuncAddrByOrdinalImpl(HMODULE dll, ULONG ordinal, DWORD depth) {
  * @return bool  找到并写入 sec 返回 true，否则返回 false
  */
 bool GetSectionAddrByName(PVOID img, PCSTR name, SectionInfo* sec) {
-    if (img && name && sec) {
-        PBYTE base = (PBYTE)img;
-        PBYTE NtHeader = *(PDWORD)(base + 0x3C) + base;
-        WORD  NumberOfSections = *(PWORD)(NtHeader + 6);
-        PBYTE SectionsTable = *(PWORD)(NtHeader + 4 + 0x10) + 4 + 20 + NtHeader;
-        for (WORD i = 0; i < NumberOfSections; i++) {
-            /* 通过比对 SectionsTable 每项的 SectionName 字段定位目标节区 */
-            if (CmpStrsIgnCase(name, (PCSTR)(SectionsTable + i * 0x28))) {
-                sec->addr = *(PDWORD)(SectionsTable + 0x28 * i + 0xC) + base;
-                sec->size = *(PDWORD)(SectionsTable + 0x28 * i + 0x8);
-                return true;
-            }
+    PBYTE base = NULL;
+    WORD  numberOfSections = 0;
+    PBYTE sectionsTable = NULL;
+    if (!name || !sec || !GetSectionsTable(img, &base, &numberOfSections, &sectionsTable)) {
+        return false;
+    }
+
+    for (WORD i = 0; i < numberOfSections; i++) {
+        /* 通过比对 SectionsTable 每项的 SectionName 字段定位目标节区 */
+        if (CmpStrsIgnCase(name, (PCSTR)(sectionsTable + i * 0x28))) {
+            sec->addr = *(PDWORD)(sectionsTable + 0x28 * i + 0xC) + base;
+            sec->size = *(PDWORD)(sectionsTable + 0x28 * i + 0x8);
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * @brief 通过节区名称哈希获取 PE 映像中指定节区的内存地址与大小
+ *
+ * @param[in]   img   PE 映像基址
+ * @param[in]   hash  由 Hash 计算的节区名称哈希值（忽略 ASCII 大小写）
+ * @param[out]  sec   接收节区信息的输出结构体指针
+ *
+ * @return bool  找到并写入 sec 返回 true，否则返回 false
+ */
+bool GetSectionAddrByHash(PVOID img, DWORD64 hash, SectionInfo* sec) {
+    PBYTE base = NULL;
+    WORD  numberOfSections = 0;
+    PBYTE sectionsTable = NULL;
+    if (!sec || !GetSectionsTable(img, &base, &numberOfSections, &sectionsTable)) {
+        return false;
+    }
+
+    for (WORD i = 0; i < numberOfSections; i++) {
+        if (hash == HashIgnCaseN((PCSTR)(sectionsTable + i * 0x28), 8)) {
+            sec->addr = *(PDWORD)(sectionsTable + 0x28 * i + 0xC) + base;
+            sec->size = *(PDWORD)(sectionsTable + 0x28 * i + 0x8);
+            return true;
         }
     }
 
@@ -313,7 +380,11 @@ VOID PLIInit(VOID) {
     PBYTE NtHeader = *(PDWORD)((PBYTE)ImageAddress + 0x3C) + (PBYTE)ImageAddress;
     ImageSize = *(PDWORD)(NtHeader + 0x50);
 
+#if CHARON_USE_HASH_SECTION
+    GetSectionAddrByHash(ImageAddress, CHARON_HASH_SEC_TEXT, &Text);
+#else
     GetSectionAddrByName(ImageAddress, ".text", &Text);
+#endif
 }
 
 /**
@@ -380,15 +451,7 @@ PVOID GetFuncAddrByName(HMODULE dll, PCSTR funcname) {
     return GetFuncAddrByNameImpl(dll, funcname, 0);
 }
 
-/**
- * @brief 根据函数名称的哈希值从动态链接库中获取函数地址
- *
- * @param[in]  dll   动态链接库基址
- * @param[in]  hash  函数名称的哈希值
- *
- * @return PVOID  成功返回函数地址，失败返回 NULL
- */
-PVOID GetFuncAddrByHash(HMODULE dll, DWORD64 hash) {
+static PVOID GetFuncAddrByHashImpl(HMODULE dll, DWORD64 hash, DWORD depth) {
     EAT_INFO eat;
     if (!GetEatInfo(dll, &eat)) {
         return NULL;
@@ -404,11 +467,23 @@ PVOID GetFuncAddrByHash(HMODULE dll, DWORD64 hash) {
             if (ordIdx >= eat.NumberOfFunctions) {
                 return NULL;
             }
-            return ResolveExportRva(&eat, eat.AddressOfFunctions[ordIdx], 0);
+            return ResolveExportRva(&eat, eat.AddressOfFunctions[ordIdx], depth);
         }
     }
 
     return NULL;
+}
+
+/**
+ * @brief 根据函数名称的哈希值从动态链接库中获取函数地址
+ *
+ * @param[in]  dll   动态链接库基址
+ * @param[in]  hash  函数名称的哈希值
+ *
+ * @return PVOID  成功返回函数地址，失败返回 NULL
+ */
+PVOID GetFuncAddrByHash(HMODULE dll, DWORD64 hash) {
+    return GetFuncAddrByHashImpl(dll, hash, 0);
 }
 
 /**

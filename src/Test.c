@@ -7,6 +7,8 @@
 #include "SleepObf.h"
 #include "StackSpoof.h"
 #include "Syscalls.h"
+#include "generated/BuildConfig.h"
+#include "generated/ApiHashes.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,18 +40,67 @@ static VOID TestSkip(TEST_STATS* stats, PCSTR name, PCSTR reason) {
 
 /** @brief 验证核心模块基址与动态 API 表初始化 */
 static VOID TestApiResolve(TEST_STATS* stats) {
-    printf("=== ApiResolve ===\n");
+    printf("=== ApiResolve (api=%s, mod=%s, sec=%s, sys=%s, obfMod=%s, algo=%s) ===\n",
+        CHARON_USE_HASH_API ? "hash" : "name",
+        CHARON_USE_HASH_MODULE ? "hash" : "name",
+        CHARON_USE_HASH_SECTION ? "hash" : "name",
+        CHARON_USE_HASH_SYSCALL ? "hash" : "name",
+        CHARON_OBFUSCATE_MODULE_NAMES ? "on" : "off",
+        CHARON_HASH_ALGO_NAME);
     TEST_CHECK(stats, pNtdll != NULL, "Module base: ntdll.dll");
     TEST_CHECK(stats, pKernel32 != NULL, "Module base: kernel32.dll");
     TEST_CHECK(stats, pAdvapi32 != NULL, "Module base: advapi32.dll");
+    TEST_CHECK(stats, Text.addr != NULL && Text.size > 0, "Main image .text section resolved");
     TEST_CHECK(stats, API.LdrLoadDll != NULL, "API.LdrLoadDll resolved");
     TEST_CHECK(stats, API.LdrGetProcedureAddress != NULL, "API.LdrGetProcedureAddress resolved");
     TEST_CHECK(stats, API.SystemFunction032 != NULL, "API.SystemFunction032 resolved");
+
+    const PVOID* slots = (const PVOID*)&API;
+    SIZE_T       slotCount = sizeof(WIN_API) / sizeof(PVOID);
+    bool         allResolved = true;
+    for (SIZE_T i = 0; i < slotCount; i++) {
+        if (slots[i] == NULL) {
+            allResolved = false;
+            break;
+        }
+    }
+    TEST_CHECK(stats, allResolved, "All WIN_API slots non-NULL");
 }
 
 /** @brief 验证 PEB 模块遍历、导出解析、导出转发与边界防御 */
 static VOID TestPebWalk(TEST_STATS* stats) {
     printf("=== PEBWalk & Forwarders ===\n");
+
+    TEST_CHECK(stats,
+        Hash("NtAllocateVirtualMemory") == CHARON_HASH_NtAllocateVirtualMemory &&
+        HashUni(L"KERNEL32.DLL") == CHARON_MOD_HASH_KERNEL32 &&
+        HashIgnCaseN(".TEXT", 8) == CHARON_HASH_SEC_TEXT,
+        "Compile-time vs runtime hash consistency");
+    TEST_CHECK(stats,
+        Hash(NULL) == 0 && HashUni(NULL) == 0 && HashIgnCaseN(NULL, 8) == 0,
+        "Boundary: NULL hash input returns 0");
+
+    TEST_CHECK(stats, GetDLLBaseAddrByHash(HashUni(L"ntdll.dll")) == pNtdll,
+        "GetDLLBaseAddrByHash(ntdll.dll)");
+    TEST_CHECK(stats,
+        GetDLLBaseAddrByHash(HashUni(L"kernel32.dll")) == pKernel32 &&
+        GetDLLBaseAddrByHash(HashUni(L"KERNEL32.DLL")) == pKernel32,
+        "GetDLLBaseAddrByHash(kernel32.dll) case-insensitive");
+    TEST_CHECK(stats, GetDLLBaseAddrByHash(HashUni(L"advapi32.dll")) == pAdvapi32,
+        "GetDLLBaseAddrByHash(advapi32.dll)");
+    TEST_CHECK(stats, GetDLLBaseAddrByHash(0) == NULL, "Boundary: DLL hash 0 returns NULL");
+
+    SectionInfo secByName = { 0 };
+    SectionInfo secByHash = { 0 };
+    TEST_CHECK(stats,
+        GetSectionAddrByName(pNtdll, ".text", &secByName) &&
+        GetSectionAddrByHash(pNtdll, Hash(".text"), &secByHash) &&
+        secByName.addr == secByHash.addr && secByName.size == secByHash.size,
+        "ntdll .text section name == hash");
+    TEST_CHECK(stats,
+        !GetSectionAddrByHash(NULL, Hash(".text"), &secByHash) &&
+        !GetSectionAddrByHash(pNtdll, 0, &secByHash),
+        "Boundary: GetSectionAddrByHash invalid input returns false");
 
     PVOID ntReadByName = GetFuncAddrByName(pNtdll, "NtReadFile");
     PVOID ntReadByHash = GetFuncAddrByHash(pNtdll, Hash("NtReadFile"));

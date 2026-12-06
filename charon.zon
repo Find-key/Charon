@@ -1,0 +1,24 @@
+.{
+    // 构建预设（一行切换整体策略）：
+    //   .stealth -> 全量 Hash 解析 + 模块名 XOR 混淆
+    //   .debug   -> 全量明文 Name 解析 + 明文模块名（便于调试）
+    .preset = .stealth,
+
+    // 哈希策略（仅在启用 Hash 解析的模块生效）
+    .hash = .{
+        // 可选算法：.fnv1a | .splitmix64 | .djb2 | .sdbm | .ror13
+        .algo = .fnv1a,
+
+        // 可选 64 位盐值：0 表示使用算法默认基准种子；填写非零值（如 0x1337CAFEBABE0001）可隔离哈希空间
+        .seed = 0,
+    },
+
+    // 细粒度覆盖（默认全部跟随 .preset；需要单独调整某一项时取消注释即可）
+    .overrides = .{
+        // .api = .name,                    // ApiResolve / GetLdrLoadDll API 解析（.hash | .name）
+        // .module = .name,                 // PEB DLL 基址查找（.hash | .name）
+        // .section = .name,                // PE .text 节区定位（.hash | .name）
+        // .syscall = .name,                // Syscalls!ZwCompactKeys 定位（.hash | .name）
+        // .obfuscate_module_names = false, // LdrLoadDll 模块宽字符串 XOR 混淆（true | false）
+    },
+}

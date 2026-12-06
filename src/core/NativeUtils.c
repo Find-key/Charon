@@ -1,4 +1,37 @@
 #include "NativeUtils.h"
+#include "generated/BuildConfig.h"
+
+/* ==================== 内部哈希步进与收尾 ==================== */
+
+static DWORD64 HashStep(DWORD64 hash, DWORD64 ch) {
+#if CHARON_HASH_ALGO == CHARON_HASH_ALGO_DJB2
+    return ((hash << 5) + hash) + ch;
+#elif CHARON_HASH_ALGO == CHARON_HASH_ALGO_FNV1A
+    return (hash ^ ch) * 0x00000100000001B3ULL;
+#elif CHARON_HASH_ALGO == CHARON_HASH_ALGO_SDBM
+    return ch + (hash << 6) + (hash << 16) - hash;
+#elif CHARON_HASH_ALGO == CHARON_HASH_ALGO_ROR13
+    return ((hash >> 13) | (hash << 51)) + ch;
+#elif CHARON_HASH_ALGO == CHARON_HASH_ALGO_SPLITMIX64
+    hash = (hash ^ ch) * 0xBF58476D1CE4E5B9ULL;
+    return (hash << 27) | (hash >> 37);
+#else
+#error "Unsupported CHARON_HASH_ALGO value"
+#endif
+}
+
+static DWORD64 HashFinish(DWORD64 hash) {
+#if CHARON_HASH_ALGO == CHARON_HASH_ALGO_SPLITMIX64
+    hash ^= hash >> 30;
+    hash *= 0xBF58476D1CE4E5B9ULL;
+    hash ^= hash >> 27;
+    hash *= 0x94D049BB133111EBULL;
+    hash ^= hash >> 31;
+#endif
+    return hash;
+}
+
+/* ==================== 字符串比较实现 ==================== */
 
 /**
  * @brief 忽略大小写比较两个 ANSI 字符串
@@ -62,36 +95,73 @@ bool CmpStrAndUniIgnCase(PCSTR str, PCWSTR uni) {
     }
 }
 
+/* ==================== 哈希计算实现 ==================== */
+
 /**
- * @brief 计算 ANSI 字符串的 DJB2 哈希值（区分大小写）
+ * @brief 计算 ANSI 字符串的哈希值（区分大小写，算法由 charon.zon 配置）
  *
  * @param[in]  str  以 '\0' 结尾的 ANSI 字符串
  *
- * @return DWORD64  64 位 DJB2 哈希值
+ * @return DWORD64  64 位哈希值（str 为 NULL 时返回 0）
  */
 DWORD64 Hash(PCSTR str) {
-    DWORD64 hash = 5381;
-
-    for (DWORD i = 0; str[i] != '\0'; i++) {
-        hash = ((hash << 5) + hash) + (BYTE)str[i];
+    if (!str) {
+        return 0;
     }
 
-    return hash;
+    DWORD64 hash = CHARON_HASH_SEED;
+    for (DWORD i = 0; str[i] != '\0'; i++) {
+        hash = HashStep(hash, (BYTE)str[i]);
+    }
+
+    return HashFinish(hash);
 }
 
 /**
- * @brief 计算 UTF-16LE 宽字符串的 DJB2 哈希值（区分大小写）
+ * @brief 计算 UTF-16LE 宽字符串的哈希值（忽略 ASCII 大小写，算法由 charon.zon 配置）
  *
  * @param[in]  str  以 L'\0' 结尾的宽字符串
  *
- * @return DWORD64  64 位 DJB2 哈希值
+ * @return DWORD64  64 位哈希值（str 为 NULL 时返回 0）
  */
 DWORD64 HashUni(PCWSTR str) {
-    DWORD64 hash = 5381;
-
-    for (DWORD i = 0; str[i] != L'\0'; i++) {
-        hash = ((hash << 5) + hash) + str[i];
+    if (!str) {
+        return 0;
     }
 
-    return hash;
+    DWORD64 hash = CHARON_HASH_SEED;
+    for (DWORD i = 0; str[i] != L'\0'; i++) {
+        WCHAR ch = str[i];
+        if (L'A' <= ch && ch <= L'Z') {
+            ch += 32;
+        }
+        hash = HashStep(hash, ch);
+    }
+
+    return HashFinish(hash);
+}
+
+/**
+ * @brief 计算定长上限 ANSI 字符串的哈希值（忽略 ASCII 大小写，算法由 charon.zon 配置）
+ *
+ * @param[in]  str     ANSI 字符串起始地址（如 PE 8 字节节区名）
+ * @param[in]  maxLen  最多读取的字节数（遇到 '\0' 提前结束）
+ *
+ * @return DWORD64  64 位哈希值（str 为 NULL 时返回 0）
+ */
+DWORD64 HashIgnCaseN(PCSTR str, SIZE_T maxLen) {
+    if (!str) {
+        return 0;
+    }
+
+    DWORD64 hash = CHARON_HASH_SEED;
+    for (SIZE_T i = 0; i < maxLen && str[i] != '\0'; i++) {
+        CHAR ch = str[i];
+        if ('A' <= ch && ch <= 'Z') {
+            ch += 32;
+        }
+        hash = HashStep(hash, (BYTE)ch);
+    }
+
+    return HashFinish(hash);
 }

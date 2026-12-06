@@ -1,6 +1,10 @@
 #include "Syscalls.h"
 #include "Globals.h"
 #include "PEBWalk.h"
+#include "generated/BuildConfig.h"
+#if CHARON_USE_HASH_SYSCALL
+#include "generated/ApiHashes.h"
+#endif
 
 #include <stdio.h>
 
@@ -9,7 +13,11 @@
  */
 VOID SysInit(VOID) {
     /* ZwCompactKeys 冷僻却有用，用于提取干净的 syscall; ret 跳板地址 */
+#if CHARON_USE_HASH_SYSCALL
+    PBYTE FunctionAddress = (PBYTE)GetFuncAddrByHash(pNtdll, CHARON_HASH_ZwCompactKeys);
+#else
     PBYTE FunctionAddress = (PBYTE)GetFuncAddrByName(pNtdll, "ZwCompactKeys");
+#endif
     if (!FunctionAddress) {
         printf("Syscall Not Found\n");
         return;

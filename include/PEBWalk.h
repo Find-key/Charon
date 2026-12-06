@@ -75,3 +75,14 @@ PVOID GetFuncAddrByOrdinal(HMODULE dll, ULONG ordinal);
  * @return bool  找到并写入 sec 返回 true，否则返回 false
  */
 bool GetSectionAddrByName(PVOID img, PCSTR name, SectionInfo* sec);
+
+/**
+ * @brief 通过节区名称哈希获取 PE 映像中指定节区的内存地址与大小
+ *
+ * @param[in]   img   PE 映像基址
+ * @param[in]   hash  由 Hash 计算的节区名称哈希值（忽略 ASCII 大小写）
+ * @param[out]  sec   接收节区信息的输出结构体指针
+ *
+ * @return bool  找到并写入 sec 返回 true，否则返回 false
+ */
+bool GetSectionAddrByHash(PVOID img, DWORD64 hash, SectionInfo* sec);
