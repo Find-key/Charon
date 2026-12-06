@@ -54,9 +54,10 @@ pub fn build(b: *std.Build) void {
     });
     exe.subsystem = .console;
 
-    // 读取编译配置文件（默认 charon.zon，支持 -Dconfig / -Dpreset / -Dhash / -Dseed 覆盖）
+    // 读取编译配置文件（默认 charon.zon，支持 -Dconfig / -Dpreset / -Dinvoke / -Dhash / -Dseed 覆盖）
     const config_path = b.option([]const u8, "config", "Path to Charon build config (.zon), default: charon.zon") orelse "charon.zon";
     const preset_override = b.option(BuildPreset, "preset", "Override preset from config (stealth | debug)");
+    const invoke_override = b.option(InvokeMode, "invoke", "Override NT invoke mode from config (syscall | api)");
     const hash_override = b.option(HashAlgo, "hash", "Override hash.algo from config (fnv1a | splitmix64 | djb2 | sdbm | ror13)");
     const seed_override_str = b.option([]const u8, "seed", "Override 64-bit hash.seed (decimal or 0x hex)");
     const seed_override: ?u64 = if (seed_override_str) |s|
@@ -65,11 +66,12 @@ pub fn build(b: *std.Build) void {
     else
         null;
 
-    const build_cfg = loadCharonConfig(b, config_path, preset_override, hash_override, seed_override);
+    const build_cfg = loadCharonConfig(b, config_path, preset_override, invoke_override, hash_override, seed_override);
     const config_header_content = formatBuildConfigHeader(b, config_path, build_cfg);
 
-    // 解析 include/ApiTable.def 并生成编译期配置与哈希头文件到 include/generated/
+    // 解析 include/ApiTable.def 与 include/SyscallTable.def 并生成编译期配置与哈希头文件到 include/generated/
     b.dependOnFileContents(b.path("include/ApiTable.def"));
+    b.dependOnFileContents(b.path("include/SyscallTable.def"));
     const hashes_content = generateApiHashesHeader(b, build_cfg.hash_algo, build_cfg.hash_seed);
     const gen_wf = b.addWriteFiles();
     const generated_config = gen_wf.add("BuildConfig.h", config_header_content);
@@ -123,6 +125,11 @@ const BuildPreset = enum {
     debug,
 };
 
+const InvokeMode = enum {
+    syscall,
+    api,
+};
+
 const ResolveMode = enum {
     hash,
     name,
@@ -138,6 +145,7 @@ const HashAlgo = enum {
 
 const CharonConfigFile = struct {
     preset: BuildPreset = .stealth,
+    invoke: InvokeMode = .syscall,
     hash: struct {
         algo: HashAlgo = .fnv1a,
         seed: u64 = 0,
@@ -152,6 +160,7 @@ const CharonConfigFile = struct {
 };
 
 const EffectiveBuildConfig = struct {
+    invoke_mode: InvokeMode,
     api_resolve: ResolveMode,
     module_resolve: ResolveMode,
     section_resolve: ResolveMode,
@@ -175,6 +184,7 @@ fn loadCharonConfig(
     b: *std.Build,
     config_path: []const u8,
     preset_override: ?BuildPreset,
+    invoke_override: ?InvokeMode,
     hash_override: ?HashAlgo,
     seed_override: ?u64,
 ) EffectiveBuildConfig {
@@ -213,6 +223,7 @@ fn loadCharonConfig(
     };
 
     const preset = preset_override orelse parsed.preset;
+    const invoke_mode = invoke_override orelse parsed.invoke;
     const base_mode: ResolveMode = switch (preset) {
         .stealth => .hash,
         .debug => .name,
@@ -221,6 +232,7 @@ fn loadCharonConfig(
     const algo = hash_override orelse parsed.hash.algo;
     const salt = seed_override orelse parsed.hash.seed;
     return .{
+        .invoke_mode = invoke_mode,
         .api_resolve = parsed.overrides.api orelse base_mode,
         .module_resolve = module_mode,
         .section_resolve = parsed.overrides.section orelse base_mode,
@@ -249,6 +261,11 @@ fn formatBuildConfigHeader(
         \\
         \\/* 自动生成自 {s}（由 build.zig 维护），请勿手工编辑 */
         \\
+        \\/* ==================== NT 调用方式开关 (1=Indirect Syscall, 0=WIN_API) ==================== */
+        \\
+        \\#define CHARON_USE_INDIRECT_SYSCALL {d}
+        \\#define CHARON_INVOKE_MODE_NAME     "{s}"
+        \\
         \\/* ==================== 编译期解析模式开关 (1=Hash/混淆, 0=Name/明文) ==================== */
         \\
         \\#define CHARON_USE_HASH_API           {d}
@@ -272,6 +289,8 @@ fn formatBuildConfigHeader(
     ,
         .{
             config_path,
+            @intFromBool(cfg.invoke_mode == .syscall),
+            @tagName(cfg.invoke_mode),
             @intFromBool(cfg.api_resolve == .hash),
             @intFromBool(cfg.module_resolve == .hash),
             @intFromBool(cfg.section_resolve == .hash),
@@ -351,8 +370,13 @@ fn isIdentChar(ch: u8) bool {
         ch == '_';
 }
 
-fn parseApiTableNames(allocator: std.mem.Allocator, content: []const u8) []const []const u8 {
-    // 1. 剥离注释与预处理指令，避免将注释或 #error 示例误识别为 API_ENTRY
+fn parseDefEntryNames(
+    allocator: std.mem.Allocator,
+    content: []const u8,
+    macro_name: []const u8,
+    name_arg_idx: usize,
+) []const []const u8 {
+    // 1. 剥离注释与预处理指令，避免将注释或 #error 示例误识别为宏条目
     var clean: std.ArrayList(u8) = .empty;
     var i: usize = 0;
     var line_start = true;
@@ -386,13 +410,13 @@ fn parseApiTableNames(allocator: std.mem.Allocator, content: []const u8) []const
         i += 1;
     }
 
-    // 2. 提取每条 API_ENTRY(mod, ret, cc, name, args) 中的第 4 个参数 name
+    // 2. 提取每条宏调用中指定索引位置的符号名称参数
     const src = clean.items;
     var names: std.ArrayList([]const u8) = .empty;
     var pos: usize = 0;
-    while (std.mem.indexOfPos(u8, src, pos, "API_ENTRY")) |hit| {
+    while (std.mem.indexOfPos(u8, src, pos, macro_name)) |hit| {
         const before_ok = hit == 0 or !isIdentChar(src[hit - 1]);
-        const after_idx = hit + "API_ENTRY".len;
+        const after_idx = hit + macro_name.len;
         const after_ok = after_idx >= src.len or !isIdentChar(src[after_idx]);
         if (!before_ok or !after_ok) {
             pos = after_idx;
@@ -418,14 +442,14 @@ fn parseApiTableNames(allocator: std.mem.Allocator, content: []const u8) []const
             } else if (c == ')') {
                 depth -= 1;
                 if (depth == 0) {
-                    if (arg_idx == 3) {
+                    if (arg_idx == name_arg_idx) {
                         name_slice = std.mem.trim(u8, src[arg_start..p], " \t\r\n");
                     }
                     p += 1;
                     break;
                 }
             } else if (c == ',' and depth == 1) {
-                if (arg_idx == 3) {
+                if (arg_idx == name_arg_idx) {
                     name_slice = std.mem.trim(u8, src[arg_start..p], " \t\r\n");
                 }
                 arg_idx += 1;
@@ -444,20 +468,41 @@ fn parseApiTableNames(allocator: std.mem.Allocator, content: []const u8) []const
     return names.items;
 }
 
-fn generateApiHashesHeader(b: *std.Build, algo: HashAlgo, seed: u64) []const u8 {
+fn readDefFile(b: *std.Build, rel_path: []const u8) []const u8 {
     const io = b.graph.io;
-    var file = b.root.openFile(io, "include/ApiTable.def", .{}) catch |err| {
-        std.debug.panic("failed to open include/ApiTable.def: {t}", .{err});
+    var file = b.root.openFile(io, rel_path, .{}) catch |err| {
+        std.debug.panic("failed to open {s}: {t}", .{ rel_path, err });
     };
     defer file.close(io);
 
     var read_buf: [4096]u8 = undefined;
     var reader = file.reader(io, &read_buf);
-    const def_content = reader.interface.allocRemaining(b.allocator, .limited(1_000_000)) catch |err| {
-        std.debug.panic("failed to read include/ApiTable.def: {t}", .{err});
+    return reader.interface.allocRemaining(b.allocator, .limited(1_000_000)) catch |err| {
+        std.debug.panic("failed to read {s}: {t}", .{ rel_path, err });
     };
+}
 
-    const api_names = parseApiTableNames(b.allocator, def_content);
+fn generateApiHashesHeader(b: *std.Build, algo: HashAlgo, seed: u64) []const u8 {
+    const api_def = readDefFile(b, "include/ApiTable.def");
+    const sys_def = readDefFile(b, "include/SyscallTable.def");
+
+    const api_names = parseDefEntryNames(b.allocator, api_def, "API_ENTRY", 3);
+    const sys_names = parseDefEntryNames(b.allocator, sys_def, "SYSCALL_ENTRY", 2);
+
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    var all_names: std.ArrayList([]const u8) = .empty;
+    for (api_names) |name| {
+        const gop = seen.getOrPut(b.allocator, name) catch @panic("OOM");
+        if (!gop.found_existing) {
+            all_names.append(b.allocator, name) catch @panic("OOM");
+        }
+    }
+    for (sys_names) |name| {
+        const gop = seen.getOrPut(b.allocator, name) catch @panic("OOM");
+        if (!gop.found_existing) {
+            all_names.append(b.allocator, name) catch @panic("OOM");
+        }
+    }
 
     var out: std.ArrayList(u8) = .empty;
     out.appendSlice(b.allocator,
@@ -501,14 +546,14 @@ fn generateApiHashesHeader(b: *std.Build, algo: HashAlgo, seed: u64) []const u8 
         \\#define CHARON_HASH_SEC_TEXT      0x{X:0>16}ULL
         \\#define CHARON_HASH_ZwCompactKeys 0x{X:0>16}ULL
         \\
-        \\/* ==================== 动态 API 导出哈希 (ApiTable.def) ==================== */
+        \\/* ==================== 动态 API 与系统调用导出哈希 ==================== */
         \\
         \\
     ,
         .{ hashAnsi(algo, seed, ".text"), hashAnsi(algo, seed, "ZwCompactKeys") },
     )) catch @panic("OOM");
 
-    for (api_names) |name| {
+    for (all_names.items) |name| {
         out.appendSlice(b.allocator, b.fmt("#define CHARON_HASH_{s} 0x{X:0>16}ULL\n", .{ name, hashAnsi(algo, seed, name) })) catch @panic("OOM");
     }
 

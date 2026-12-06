@@ -1,6 +1,7 @@
 #include "Common.h"
 #include "Syscalls.h"
 #include "Test.h"
+#include "generated/BuildConfig.h"
 
 /**
  * @brief 执行运行时全局初始化（动态 API 解析与系统调用地址定位）
@@ -12,7 +13,12 @@ static bool Init(VOID) {
         return false;
     }
 
-    SysInit();
+#if CHARON_USE_INDIRECT_SYSCALL
+    if (!SysInit()) {
+        return false;
+    }
+#endif
+
     return true;
 }
 

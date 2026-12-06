@@ -1,5 +1,7 @@
 #include "Memory.h"
+#include "Common.h"
 #include "Globals.h"
+#include "Syscalls.h"
 
 /**
  * @brief 在当前进程申请指定大小的可读可写内存（PAGE_READWRITE）
@@ -12,7 +14,7 @@ PVOID MemAlloc(SIZE_T size) {
     PVOID  Address = NULL;
     SIZE_T MemSize = size;
 
-    if (NT_SUCCESS(API.NtAllocateVirtualMemory(NtCurrentProcess(), &Address, 0, &MemSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))) {
+    if (NT_SUCCESS(CHARON_NT(NtAllocateVirtualMemory)(NtCurrentProcess(), &Address, 0, &MemSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))) {
         return Address;
     }
 
@@ -33,7 +35,7 @@ bool MemChg(PVOID addr, SIZE_T size, DWORD perm) {
     PVOID  Address = addr;
     SIZE_T MemSize = size;
 
-    if (NT_SUCCESS(API.NtProtectVirtualMemory(NtCurrentProcess(), &Address, &MemSize, perm, &old))) {
+    if (NT_SUCCESS(CHARON_NT(NtProtectVirtualMemory)(NtCurrentProcess(), &Address, &MemSize, perm, &old))) {
         return true;
     }
 
@@ -60,7 +62,7 @@ VOID MemCopy(PVOID taddr, LPCVOID oaddr, SIZE_T size) {
  */
 bool MemFree(PVOID* addr) {
     SIZE_T Size = 0;
-    if (NT_SUCCESS(API.NtFreeVirtualMemory(NtCurrentProcess(), addr, &Size, MEM_RELEASE))) {
+    if (NT_SUCCESS(CHARON_NT(NtFreeVirtualMemory)(NtCurrentProcess(), addr, &Size, MEM_RELEASE))) {
         return true;
     }
 

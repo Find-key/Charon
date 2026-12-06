@@ -4,6 +4,11 @@
     //   .debug   -> 全量明文 Name 解析 + 明文模块名（便于调试）
     .preset = .stealth,
 
+    // NT 原语调用方式（编译期可选）：
+    //   .syscall -> 通过间接系统调用存根 (SysNt*) 执行
+    //   .api     -> 通过动态解析的 WIN_API 表 (API.Nt*) 执行
+    .invoke = .syscall,
+
     // 哈希策略（仅在启用 Hash 解析的模块生效）
     .hash = .{
         // 可选算法：.fnv1a | .splitmix64 | .djb2 | .sdbm | .ror13

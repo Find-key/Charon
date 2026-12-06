@@ -1,39 +1,149 @@
 #include "Syscalls.h"
 #include "Globals.h"
+#include "Memory.h"
 #include "PEBWalk.h"
 #include "generated/BuildConfig.h"
-#if CHARON_USE_HASH_SYSCALL
+#if (CHARON_USE_INDIRECT_SYSCALL && CHARON_USE_HASH_SYSCALL) || CHARON_USE_HASH_SECTION
 #include "generated/ApiHashes.h"
 #endif
 
-#include <stdio.h>
+/* ==================== 内部辅助函数 ==================== */
 
-/**
- * @brief 在 ntdll 中定位可用的 syscall; ret 指令地址并写入 SyscallAddress
- */
-VOID SysInit(VOID) {
-    /* ZwCompactKeys 冷僻却有用，用于提取干净的 syscall; ret 跳板地址 */
-#if CHARON_USE_HASH_SYSCALL
-    PBYTE FunctionAddress = (PBYTE)GetFuncAddrByHash(pNtdll, CHARON_HASH_ZwCompactKeys);
-#else
-    PBYTE FunctionAddress = (PBYTE)GetFuncAddrByName(pNtdll, "ZwCompactKeys");
-#endif
-    if (!FunctionAddress) {
-        printf("Syscall Not Found\n");
-        return;
+/** @brief 获取 ntdll.dll 的 .text 节区边界，供存根扫描与邻近推算越界防御使用 */
+static bool GetNtdllTextSection(SectionInfo* sec) {
+    if (!pNtdll || !sec) {
+        return false;
     }
 
-    for (DWORD i = 0; i < 10 * 0x20; i++) {
-        if (*(PWORD)&FunctionAddress[i] == 0x050F && FunctionAddress[i + 2] == 0xC3) {
-            SyscallAddress = &FunctionAddress[i];
-            break;
+#if CHARON_USE_HASH_SECTION
+    return GetSectionAddrByHash(pNtdll, CHARON_HASH_SEC_TEXT, sec);
+#else
+    return GetSectionAddrByName(pNtdll, ".text", sec);
+#endif
+}
+
+#if CHARON_USE_INDIRECT_SYSCALL
+
+/* ==================== 受管 SSN 表与系统调用描述符 ==================== */
+
+/** @brief 供 SyscallsAsm.S 按索引直接读取的运行时 SSN 查找表 */
+WORD g_SyscallSSNs[SYS_COUNT] = {
+#define SYSCALL_ENTRY(ret, cc, name, args) CHARON_INVALID_SSN,
+#include "SyscallTable.def"
+#undef SYSCALL_ENTRY
+};
+
+typedef struct _SYSCALL_DESCRIPTOR {
+#if CHARON_USE_HASH_SYSCALL
+    DWORD64 Hash;
+#else
+    PCSTR   Name;
+#endif
+} SYSCALL_DESCRIPTOR;
+
+static const SYSCALL_DESCRIPTOR g_SyscallTable[SYS_COUNT] = {
+#if CHARON_USE_HASH_SYSCALL
+#define SYSCALL_ENTRY(ret, cc, name, args) { CHARON_HASH_##name },
+#else
+#define SYSCALL_ENTRY(ret, cc, name, args) { #name },
+#endif
+#include "SyscallTable.def"
+#undef SYSCALL_ENTRY
+};
+
+/** @brief 批量重置所有受管 SSN 为无效哨兵值 */
+static VOID ResetSyscallSSNs(VOID) {
+    for (SIZE_T i = 0; i < SYS_COUNT; i++) {
+        g_SyscallSSNs[i] = CHARON_INVALID_SSN;
+    }
+}
+
+/* ==================== 间接系统调用初始化与查询接口 ==================== */
+
+/**
+ * @brief 初始化间接系统调用跳板地址（SyscallAddress）并绑定全部受管 SSN
+ *
+ * @details 优先从 ntdll!ZwCompactKeys 提取干净的 syscall; ret (0F 05 C3) 地址，
+ *          未命中时回退扫描 ntdll .text 节；随后为 SyscallTable.def 内全部系统调用解析 SSN。
+ *
+ * @return bool  跳板地址与全部受管 SSN 均初始化成功返回 true，否则返回 false
+ */
+bool SysInit(VOID) {
+    SyscallAddress = NULL;
+    ResetSyscallSSNs();
+
+    SectionInfo ntdllText = { 0 };
+    if (!GetNtdllTextSection(&ntdllText)) {
+        return false;
+    }
+
+    PBYTE secStart = ntdllText.addr;
+    PBYTE secEnd = ntdllText.addr + ntdllText.size;
+
+    /* 优先从 ZwCompactKeys 存根提取干净的 syscall; ret (0F 05 C3) 跳板地址 */
+#if CHARON_USE_HASH_SYSCALL
+    PBYTE funcAddr = (PBYTE)GetFuncAddrByHash(pNtdll, CHARON_HASH_ZwCompactKeys);
+#else
+    PBYTE funcAddr = (PBYTE)GetFuncAddrByName(pNtdll, "ZwCompactKeys");
+#endif
+    PBYTE foundSyscall = NULL;
+    if (funcAddr && funcAddr >= secStart && funcAddr < secEnd) {
+        SIZE_T avail = (SIZE_T)(secEnd - funcAddr);
+        SIZE_T limit = avail < (10 * 0x20) ? avail : (10 * 0x20);
+        for (SIZE_T i = 0; i + 2 < limit; i++) {
+            if (funcAddr[i] == 0x0F && funcAddr[i + 1] == 0x05 && funcAddr[i + 2] == 0xC3) {
+                foundSyscall = &funcAddr[i];
+                break;
+            }
         }
     }
 
-    if (SyscallAddress == NULL) {
-        printf("Syscall Not Found\n");
+    /* 若目标存根被 Hook 或未命中，则回退扫描 ntdll .text 中的 syscall; ret */
+    if (!foundSyscall) {
+        GadgetInfo gi = { 3, 0xC3050F };
+        foundSyscall = (PBYTE)FindGadget(&ntdllText, &gi);
     }
+
+    if (!foundSyscall) {
+        return false;
+    }
+
+    for (SIZE_T i = 0; i < SYS_COUNT; i++) {
+#if CHARON_USE_HASH_SYSCALL
+        PVOID ntAddr = GetFuncAddrByHash(pNtdll, g_SyscallTable[i].Hash);
+#else
+        PVOID ntAddr = GetFuncAddrByName(pNtdll, g_SyscallTable[i].Name);
+#endif
+        WORD ssn = 0;
+        if (!ntAddr || !GetSSN(ntAddr, &ssn)) {
+            ResetSyscallSSNs();
+            return false;
+        }
+        g_SyscallSSNs[i] = ssn;
+    }
+
+    SyscallAddress = foundSyscall;
+    return true;
 }
+
+/**
+ * @brief 查询指定受管系统调用已绑定的 SSN
+ *
+ * @param[in]  id  受管系统调用枚举索引
+ *
+ * @return WORD  成功返回对应 SSN，未初始化或索引越界返回 CHARON_INVALID_SSN
+ */
+WORD GetSyscallSSN(SYSCALL_ID id) {
+    if (id < 0 || id >= SYS_COUNT) {
+        return CHARON_INVALID_SSN;
+    }
+
+    return g_SyscallSSNs[id];
+}
+
+#endif
+
+/* ==================== 通用 SSN 解析接口 ==================== */
 
 /**
  * @brief 解析系统调用函数对应的系统调用号（SSN）
@@ -46,6 +156,10 @@ VOID SysInit(VOID) {
  * @return bool  解析成功返回 true，失败返回 false
  */
 bool GetSSN(PVOID funcaddr, PWORD ssn) {
+    if (!funcaddr || !ssn) {
+        return false;
+    }
+
     if (!MatchSSN(funcaddr, ssn)) {
         if (!CalculateSSN(funcaddr, ssn)) {
             return false;
@@ -64,10 +178,23 @@ bool GetSSN(PVOID funcaddr, PWORD ssn) {
  * @return bool  匹配成功返回 true，否则返回 false
  */
 bool MatchSSN(PVOID funcaddr, PWORD ssn) {
+    if (!funcaddr || !ssn) {
+        return false;
+    }
+
     PBYTE addr = (PBYTE)funcaddr;
+
+    /* 快速拒绝常见入口 Hook 模式（jmp rel32 / jmp rel8 / jmp [rip+disp32] / Tartarus' Gate） */
+    if (addr[0] == 0xE9 ||
+        addr[0] == 0xEB ||
+        (addr[0] == 0xFF && addr[1] == 0x25) ||
+        (addr[0] == 0x4C && addr[1] == 0x8B && addr[2] == 0xD1 && addr[3] == 0xE9)) {
+        return false;
+    }
+
     for (DWORD i = 0; i < 32 - 7 && addr[i] != 0xC3; i++) {
         /*
-         * MOV R10, RCX  (4C 8B D1)
+         * MOV R10, RCX   (4C 8B D1)
          * MOV EAX, <ssn> (B8 <low> <high> 00 00)
          */
         if (addr[i] == 0x4C &&
@@ -95,19 +222,44 @@ bool MatchSSN(PVOID funcaddr, PWORD ssn) {
  * @return bool  推算成功返回 true，否则返回 false
  */
 bool CalculateSSN(PVOID funcaddr, PWORD ssn) {
+    if (!funcaddr || !ssn) {
+        return false;
+    }
+
+    SectionInfo ntdllText = { 0 };
+    if (!GetNtdllTextSection(&ntdllText)) {
+        return false;
+    }
+
+    PBYTE secStart = ntdllText.addr;
+    PBYTE secEnd = ntdllText.addr + ntdllText.size;
     PBYTE base = (PBYTE)funcaddr;
-    WORD Result = 0;
-    for (BYTE i = 0; i < 200; i++) {
-        PBYTE Address = base - 32 * i;
-        if (MatchSSN(Address, &Result)) {
-            *ssn = Result + i;
-            return true;
+    if (base < secStart || base >= secEnd) {
+        return false;
+    }
+
+    WORD result = 0;
+    for (DWORD i = 1; i < 200; i++) {
+        SIZE_T offset = (SIZE_T)i * 32;
+
+        if ((SIZE_T)(base - secStart) >= offset) {
+            PBYTE up = base - offset;
+            if ((SIZE_T)(secEnd - up) >= 32 && MatchSSN(up, &result)) {
+                if ((DWORD)result + i <= 0xFFFFU) {
+                    *ssn = (WORD)(result + i);
+                    return true;
+                }
+            }
         }
 
-        Address = base + 32 * i;
-        if (MatchSSN(Address, &Result)) {
-            *ssn = Result - i;
-            return true;
+        if ((SIZE_T)(secEnd - base) >= offset + 32) {
+            PBYTE down = base + offset;
+            if (MatchSSN(down, &result)) {
+                if ((DWORD)result >= i) {
+                    *ssn = (WORD)(result - i);
+                    return true;
+                }
+            }
         }
     }
 
