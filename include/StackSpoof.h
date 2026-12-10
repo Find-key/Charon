@@ -4,10 +4,13 @@
 
 /* ==================== 调用栈欺骗参数结构与函数类型 ==================== */
 
-/** @brief ShadowCall 参数封装（最多传递 6 个整型/指针参数） */
+#define CHARON_SPOOF_MAX_ARGS  12
+#define CHARON_SPOOF_POOL_SIZE 8
+
+/** @brief ShadowCall 参数封装（最多传递 12 个整型/指针参数） */
 typedef struct _Parameter {
-    BYTE      NumberOfParameter; /* 有效参数个数 */
-    ULONG_PTR Par[6];            /* 参数槽位数组 */
+    BYTE      NumberOfParameter;          /* 有效参数个数 (0..12) */
+    ULONG_PTR Par[CHARON_SPOOF_MAX_ARGS]; /* 参数槽位数组 */
 } Parameter;
 
 /* 通用 0~6 参数函数指针类型 */
@@ -21,16 +24,25 @@ typedef ULONG_PTR (*func6)(ULONG_PTR p1, ULONG_PTR p2, ULONG_PTR p3, ULONG_PTR p
 
 /* ==================== 调用栈欺骗配置结构 ==================== */
 
+/** @brief 单个合法系统调用栈帧描述符（固定 16 字节对齐） */
+typedef struct _SPOOF_FRAME {
+    PVOID RetAddr;   /* +0x00: 合法 call 后返回地址 */
+    DWORD FrameSize; /* +0x08: UNWIND_INFO 计算的栈帧大小 */
+} SPOOF_FRAME;
+
 /** @brief Moonwalk 合成栈帧配置（供 StackSpoof.S 通过 .extern 引用，字段偏移固定） */
 typedef struct _SPOOF_CONFIG {
-    PVOID GadJmpRbx;      /* +0x00: ntdll .text 内 jmp qword ptr [rbx] 地址 */
-    DWORD GadFrameSize;   /* +0x08: Frame 0（GadJmpRbx 所在函数）栈帧大小 */
-    PVOID Frame1RetAddr;  /* +0x10: 中间合法系统函数 call 后返回地址 */
-    DWORD Frame1Size;     /* +0x18: Frame 1 栈帧大小 */
-    PVOID BaseThreadRet;  /* +0x20: kernel32!BaseThreadInitThunk 内 call 后返回地址 */
-    DWORD BaseThreadSize; /* +0x28: BaseThreadInitThunk 栈帧大小 */
-    PVOID RtlThreadRet;   /* +0x30: ntdll!RtlUserThreadStart 内 call 后返回地址 */
-    DWORD RtlThreadSize;  /* +0x38: RtlUserThreadStart 栈帧大小 */
+    PVOID       GadJmpRbx;                        /* +0x00: ntdll .text 内 jmp qword ptr [rbx] 地址 */
+    DWORD       GadFrameSize;                     /* +0x08: Frame 0（GadJmpRbx 所在函数）栈帧大小 */
+    PVOID       Frame1RetAddr;                    /* +0x10: 默认中间合法系统函数 call 后返回地址 */
+    DWORD       Frame1Size;                       /* +0x18: 默认 Frame 1 栈帧大小 */
+    PVOID       BaseThreadRet;                    /* +0x20: kernel32!BaseThreadInitThunk 内 call 后返回地址 */
+    DWORD       BaseThreadSize;                   /* +0x28: BaseThreadInitThunk 栈帧大小 */
+    PVOID       RtlThreadRet;                     /* +0x30: ntdll!RtlUserThreadStart 内 call 后返回地址 */
+    DWORD       RtlThreadSize;                    /* +0x38: RtlUserThreadStart 栈帧大小 */
+    DWORD       Frame1PoolCount;                  /* +0x40: 候选中间帧数量 (1..CHARON_SPOOF_POOL_SIZE) */
+    DWORD       Reserved;                         /* +0x44: 对齐填充 */
+    SPOOF_FRAME Frame1Pool[CHARON_SPOOF_POOL_SIZE]; /* +0x48: 候选中间帧池（每项 16 字节） */
 } SPOOF_CONFIG;
 
 extern SPOOF_CONFIG g_SpoofConfig;
@@ -48,7 +60,7 @@ BOOL InitSpoofConfig(VOID);
  * @brief 通过 Moonwalk 合成调用栈与 jmp qword ptr [rbx] gadget 调用目标函数
  *
  * @param[in]  func  目标函数指针
- * @param[in]  para  参数封装结构指针（可为 NULL；支持 0~6 个参数映射，含第 5/6 栈参数）
+ * @param[in]  para  参数封装结构指针（可为 NULL；支持 0~12 个参数映射，含第 5~12 栈参数）
  *
  * @return ULONG_PTR  目标函数的返回值；若 func 为 NULL 或初始化失败则返回 0
  */

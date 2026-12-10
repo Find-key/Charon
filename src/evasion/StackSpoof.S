@@ -60,14 +60,32 @@ ShadowCall:
     mov rax, qword ptr [r10 + 0x20]
     mov qword ptr [rsp], rax
 
-    /* Frame 1: 系统模块干净中间帧 */
+    /* Frame 1: 从 Frame1Pool 随机选取系统模块干净中间帧（rdtsc % Frame1PoolCount） */
+    mov ecx, dword ptr [r10 + 0x40]
+    test ecx, ecx
+    jz .Luse_default_f1
+    rdtsc
+    xor eax, edx
+    xor edx, edx
+    div ecx
+    shl edx, 4
+    lea r8, [r10 + 0x48]
+    mov eax, dword ptr [r8 + rdx + 8]
+    sub rsp, rax
+    sub rsp, 8
+    mov rax, qword ptr [r8 + rdx]
+    mov qword ptr [rsp], rax
+    jmp .Lf1_done
+
+.Luse_default_f1:
     mov eax, dword ptr [r10 + 0x18]
     sub rsp, rax
     sub rsp, 8
     mov rax, qword ptr [r10 + 0x10]
     mov qword ptr [rsp], rax
 
-    /* Frame 0: ntdll jmp qword ptr [rbx] 所在帧（容纳 Shadow Space + 第 5/6 参数） */
+.Lf1_done:
+    /* Frame 0: ntdll jmp qword ptr [rbx] 所在帧（容纳 Shadow Space + 第 5~12 栈参数） */
     mov eax, dword ptr [r10 + 0x08]
     sub rsp, rax
     sub rsp, 8
@@ -77,12 +95,32 @@ ShadowCall:
     test r12, r12
     jz .Lcall
 
-    /* 映射第 5/6 个栈参数（Parameter->Par[4..5]，偏移 +40/+48） */
-    mov rax, qword ptr [r12 + 40]
-    mov qword ptr [rsp + 40], rax
-    mov rax, qword ptr [r12 + 48]
-    mov qword ptr [rsp + 48], rax
+    /* 若存在 5+ 参数，按 Frame 0 可用槽位上限拷贝第 5~12 个栈参数 */
+    movzx eax, byte ptr [r12]
+    cmp eax, 4
+    jle .Lreg_args
 
+    cmp eax, 12
+    jle .Largs_max_ok
+    mov eax, 12
+.Largs_max_ok:
+    mov edx, dword ptr [r10 + 0x08]
+    sub edx, 8
+    shr edx, 3
+    cmp eax, edx
+    jle .Lstack_arg_init
+    mov eax, edx
+.Lstack_arg_init:
+    mov rcx, 4
+.Lstack_arg_loop:
+    cmp rcx, rax
+    jge .Lreg_args
+    mov rdx, qword ptr [r12 + rcx * 8 + 8]
+    mov qword ptr [rsp + rcx * 8 + 8], rdx
+    inc rcx
+    jmp .Lstack_arg_loop
+
+.Lreg_args:
     /* 按 Win64 ABI 从 Parameter->Par[0..3]（偏移 +8..+32）加载前 4 个寄存器参数 */
     mov rcx, qword ptr [r12 + 8]
     mov rdx, qword ptr [r12 + 16]

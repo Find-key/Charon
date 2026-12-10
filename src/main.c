@@ -1,10 +1,11 @@
 #include "Common.h"
+#include "StackSpoof.h"
 #include "Syscalls.h"
 #include "Test.h"
 #include "generated/BuildConfig.h"
 
 /**
- * @brief 执行运行时全局初始化（动态 API 解析与系统调用地址定位）
+ * @brief 执行运行时全局初始化（动态 API 解析、系统调用地址定位与栈欺骗配置）
  *
  * @return bool  初始化全部成功返回 true，否则返回 false
  */
@@ -18,6 +19,10 @@ static bool Init(VOID) {
         return false;
     }
 #endif
+
+    if (!InitSpoofConfig()) {
+        return false;
+    }
 
     return true;
 }

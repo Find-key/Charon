@@ -13,30 +13,7 @@
 
 /* ==================== kernel32.dll ==================== */
 
-/* Timer 队列管理 */
-API_ENTRY(MOD_KERNEL32, HANDLE, WINAPI, CreateTimerQueue, (VOID))
-
-API_ENTRY(MOD_KERNEL32, BOOL, WINAPI, CreateTimerQueueTimer, (
-    PHANDLE             phNewTimer,
-    HANDLE              TimerQueue,
-    WAITORTIMERCALLBACK Callback,
-    PVOID               Parameter,
-    DWORD               DueTime,
-    DWORD               Period,
-    ULONG               Flags
-))
-
-API_ENTRY(MOD_KERNEL32, BOOL, WINAPI, DeleteTimerQueueTimer, (
-    HANDLE TimerQueue,
-    HANDLE Timer,
-    HANDLE CompletionEvent
-))
-
-API_ENTRY(MOD_KERNEL32, BOOL, WINAPI, DeleteTimerQueue, (
-    HANDLE TimerQueue
-))
-
-/* 同步等待与虚拟内存保护 */
+/* 同步等待、虚拟内存保护与线程锚点 */
 API_ENTRY(MOD_KERNEL32, DWORD, WINAPI, WaitForSingleObjectEx, (
     HANDLE hHandle,
     DWORD  dwMilliseconds,
@@ -48,10 +25,6 @@ API_ENTRY(MOD_KERNEL32, BOOL, WINAPI, VirtualProtect, (
     SIZE_T dwSize,
     DWORD  flNewProtect,
     PDWORD lpflOldProtect
-))
-
-API_ENTRY(MOD_KERNEL32, VOID, WINAPI, Sleep, (
-    DWORD dwMilliseconds
 ))
 
 API_ENTRY(MOD_KERNEL32, VOID, WINAPI, BaseThreadInitThunk, (
