@@ -283,6 +283,51 @@ typedef struct __attribute__((aligned(16))) _CONTEXT {
     DWORD64 LastExceptionFromRip;
 } CONTEXT, *PCONTEXT;
 
+/* ==================== PE 异常目录与 x64 栈展开结构 ==================== */
+#define IMAGE_DIRECTORY_ENTRY_EXCEPTION 3
+
+#define UWOP_PUSH_NONVOL     0
+#define UWOP_ALLOC_LARGE     1
+#define UWOP_ALLOC_SMALL     2
+#define UWOP_SET_FPREG       3
+#define UWOP_SAVE_NONVOL     4
+#define UWOP_SAVE_NONVOL_FAR 5
+#define UWOP_EPILOG          6
+#define UWOP_SPARE_CODE      7
+#define UWOP_SAVE_XMM128     8
+#define UWOP_SAVE_XMM128_FAR 9
+#define UWOP_PUSH_MACHFRAME  10
+
+#define UNW_FLAG_NHANDLER    0x00
+#define UNW_FLAG_EHANDLER    0x01
+#define UNW_FLAG_UHANDLER    0x02
+#define UNW_FLAG_CHAININFO   0x04
+
+typedef struct _RUNTIME_FUNCTION {
+    DWORD BeginAddress;
+    DWORD EndAddress;
+    DWORD UnwindData;
+} RUNTIME_FUNCTION, *PRUNTIME_FUNCTION;
+
+typedef union _UNWIND_CODE {
+    struct {
+        BYTE CodeOffset;
+        BYTE UnwindOp : 4;
+        BYTE OpInfo   : 4;
+    };
+    USHORT FrameOffset;
+} UNWIND_CODE, *PUNWIND_CODE;
+
+typedef struct _UNWIND_INFO {
+    BYTE        Version       : 3;
+    BYTE        Flags         : 5;
+    BYTE        SizeOfProlog;
+    BYTE        CountOfCodes;
+    BYTE        FrameRegister : 4;
+    BYTE        FrameOffset   : 4;
+    UNWIND_CODE UnwindCode[1];
+} UNWIND_INFO, *PUNWIND_INFO;
+
 /* ==================== 回调类型 ==================== */
 typedef VOID (NTAPI* WAITORTIMERCALLBACKFUNC)(
     PVOID   Parameter,

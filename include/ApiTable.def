@@ -54,6 +54,12 @@ API_ENTRY(MOD_KERNEL32, VOID, WINAPI, Sleep, (
     DWORD dwMilliseconds
 ))
 
+API_ENTRY(MOD_KERNEL32, VOID, WINAPI, BaseThreadInitThunk, (
+    ULONG RunProcessInit,
+    PVOID StartAddress,
+    PVOID ThreadParameter
+))
+
 /* ==================== ntdll.dll ==================== */
 
 /* 内核事件与句柄管理 */
@@ -185,6 +191,18 @@ API_ENTRY(MOD_NTDLL, VOID, NTAPI, RtlCaptureContext, (
 
 API_ENTRY(MOD_NTDLL, VOID, NTAPI, RtlExitUserThread, (
     NTSTATUS ExitStatus
+))
+
+API_ENTRY(MOD_NTDLL, VOID, NTAPI, RtlUserThreadStart, (
+    PVOID StartAddress,
+    PVOID ThreadParameter
+))
+
+API_ENTRY(MOD_NTDLL, USHORT, NTAPI, RtlCaptureStackBackTrace, (
+    ULONG  FramesToSkip,
+    ULONG  FramesToCapture,
+    PVOID* BackTrace,
+    PULONG BackTraceHash
 ))
 
 /* ==================== advapi32.dll ==================== */

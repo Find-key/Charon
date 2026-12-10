@@ -128,7 +128,23 @@ static VOID TestPebWalk(TEST_STATS* stats) {
     TEST_CHECK(stats, GetFuncAddrByOrdinal(pNtdll, 0) == NULL, "Boundary: ordinal 0 returns NULL");
 }
 
-/** @brief 验证内存封装操作与调用栈欺骗 Gadget 定位 */
+/** @brief 用于 ShadowCall 0 参调用验证的辅助函数 */
+static ULONG_PTR SpoofTestNoArgs(VOID) {
+    return 0x12345678ULL;
+}
+
+/** @brief 用于 ShadowCall 6 参（含第 5/6 栈参数）与返回地址验证的辅助函数 */
+static ULONG_PTR SpoofTestSixArgs(
+    ULONG_PTR p1, ULONG_PTR p2, ULONG_PTR p3, ULONG_PTR p4, ULONG_PTR p5, ULONG_PTR p6) {
+    return p1 + p2 * 2 + p3 * 3 + p4 * 5 + p5 * 7 + p6 * 11;
+}
+
+/** @brief 在 ShadowCall 合成栈帧上下文内捕获当前调用栈用于回溯校验 */
+static ULONG_PTR SpoofTestCaptureStack(PVOID* frames, DWORD maxFrames) {
+    return (ULONG_PTR)API.RtlCaptureStackBackTrace(1, maxFrames, frames, NULL);
+}
+
+/** @brief 验证内存封装操作、调用栈欺骗 Gadget 定位与 ShadowCall 调度 */
 static VOID TestMemoryAndGadget(TEST_STATS* stats) {
     printf("=== Memory & StackSpoof ===\n");
 
@@ -152,6 +168,37 @@ static VOID TestMemoryAndGadget(TEST_STATS* stats) {
     }
 
     TEST_CHECK(stats, InitSpoofGadget() != NULL, "InitSpoofGadget locates jmp [rbx]");
+    TEST_CHECK(stats,
+        g_SpoofConfig.GadJmpRbx != NULL &&
+        g_SpoofConfig.Frame1RetAddr != NULL &&
+        g_SpoofConfig.BaseThreadRet != NULL &&
+        g_SpoofConfig.RtlThreadRet != NULL &&
+        (g_SpoofConfig.GadFrameSize & 0xF) == 8 &&
+        (g_SpoofConfig.Frame1Size & 0xF) == 8 &&
+        (g_SpoofConfig.BaseThreadSize & 0xF) == 8 &&
+        (g_SpoofConfig.RtlThreadSize & 0xF) == 8,
+        "InitSpoofConfig resolves aligned Moonwalk frames");
+
+    TEST_CHECK(stats, ShadowCall(NULL, NULL) == 0, "Boundary: ShadowCall(NULL, NULL) returns 0");
+    TEST_CHECK(stats, ShadowCall((PVOID)SpoofTestNoArgs, NULL) == 0x12345678ULL, "ShadowCall 0-arg with NULL Parameter");
+
+    ULONG_PTR sixSum = 0;
+    for (ULONG_PTR i = 1; i <= 4; i++) {
+        Parameter p6 = { 6, { i, 2, 3, 4, 5, 6 } };
+        sixSum += ShadowCall((PVOID)SpoofTestSixArgs, &p6);
+    }
+    /* 单轮期望：1 + 4 + 9 + 20 + 35 + 66 = 135；4 轮累加 135*4 + (0+1+2+3) = 546 */
+    TEST_CHECK(stats, sixSum == 546, "ShadowCall 6-arg & non-volatile rbx preservation");
+
+    PVOID     captured[8] = { 0 };
+    Parameter pCap = { 2, { (ULONG_PTR)captured, 8 } };
+    ULONG_PTR capCount = ShadowCall((PVOID)SpoofTestCaptureStack, &pCap);
+    bool      unwindOk = capCount == 4 &&
+                         captured[0] == g_SpoofConfig.GadJmpRbx &&
+                         captured[1] == g_SpoofConfig.Frame1RetAddr &&
+                         captured[2] == g_SpoofConfig.BaseThreadRet &&
+                         captured[3] == g_SpoofConfig.RtlThreadRet;
+    TEST_CHECK(stats, unwindOk, "Moonwalk RtlCaptureStackBackTrace clean 4-frame unwind");
 }
 
 /** @brief 验证系统调用指令地址定位、SSN 解析与编译期分发（Indirect Syscall / WIN_API） */
