@@ -193,6 +193,9 @@ static VOID TestMemoryAndGadget(TEST_STATS* stats) {
         (g_SpoofConfig.GadFrameSize & 0xF) == 8 &&
         (g_SpoofConfig.BaseThreadSize & 0xF) == 8 &&
         (g_SpoofConfig.RtlThreadSize & 0xF) == 8 &&
+        g_SpoofConfig.SleepRetGadget != NULL &&
+        g_SpoofConfig.SleepFrameSize >= 0x28 &&
+        (g_SpoofConfig.SleepFrameSize & 0xF) == 8 &&
         poolValid,
         "InitSpoofConfig resolves aligned Moonwalk frames & pool");
 
@@ -350,16 +353,27 @@ static VOID TestSyscalls(TEST_STATS* stats) {
     TEST_CHECK(stats, thrOk, "CHARON_NT 11-arg NtCreateThreadEx");
 }
 
-/** @brief 验证 ShadowCall 与 SleepObf 连续加密休眠周期 */
+/** @brief 验证 ShadowCall 与 SleepObf（Ekko / Foliage 策略）连续加密休眠周期 */
 static VOID TestSleepObf(TEST_STATS* stats) {
     printf("=== SleepObf ===\n");
 
     for (DWORD i = 0; i < 2; i++) {
-        Parameter p = { 1, { 1000 } };
+        Parameter p = { 2, { 1000, SLEEP_OBF_EKKO } };
         ShadowCall((PVOID)SleepObf, &p);
     }
 
-    TEST_CHECK(stats, true, "ShadowCall(SleepObf) 2 cycles completed");
+    TEST_CHECK(stats, true, "ShadowCall(SleepObf, EKKO) 2 cycles completed");
+
+    for (DWORD i = 0; i < 2; i++) {
+        Parameter p = { 2, { 200, SLEEP_OBF_FOLIAGE } };
+        ShadowCall((PVOID)SleepObf, &p);
+    }
+
+    TEST_CHECK(stats, true, "ShadowCall(SleepObf, FOLIAGE) 2 cycles completed");
+
+    Parameter invalidParam = { 2, { 200, 99 } };
+    ShadowCall((PVOID)SleepObf, &invalidParam);
+    TEST_CHECK(stats, true, "Boundary: ShadowCall(SleepObf, invalid method) safely ignored");
 }
 
 /** @brief 验证受控远程线程注入（需通过 CHARON_INJECT_PID 显式启用） */

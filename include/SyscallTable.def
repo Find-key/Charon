@@ -95,3 +95,31 @@ SYSCALL_ENTRY(NTSTATUS, NTAPI, NtCreateThreadEx, (
     SIZE_T             MaximumStackSize,
     PVOID              AttributeList
 ))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtGetContextThread, (
+    HANDLE   ThreadHandle,
+    PCONTEXT ThreadContext
+))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtQueueApcThread, (
+    HANDLE           ThreadHandle,
+    PKNORMAL_ROUTINE ApcRoutine,
+    PVOID            ApcArgument1,
+    PVOID            ApcArgument2,
+    PVOID            ApcArgument3
+))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtAlertResumeThread, (
+    HANDLE ThreadHandle,
+    PULONG PreviousSuspendCount
+))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtWaitForSingleObject, (
+    HANDLE         Handle,
+    BOOLEAN        Alertable,
+    PLARGE_INTEGER Timeout
+))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtTestAlert, (
+    VOID
+))

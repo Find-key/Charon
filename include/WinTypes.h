@@ -283,6 +283,21 @@ typedef struct __attribute__((aligned(16))) _CONTEXT {
     DWORD64 LastExceptionFromRip;
 } CONTEXT, *PCONTEXT;
 
+#define CONTEXT_AMD64          0x00100000L
+#define CONTEXT_CONTROL        (CONTEXT_AMD64 | 0x00000001L)
+#define CONTEXT_INTEGER        (CONTEXT_AMD64 | 0x00000002L)
+#define CONTEXT_SEGMENTS       (CONTEXT_AMD64 | 0x00000004L)
+#define CONTEXT_FLOATING_POINT (CONTEXT_AMD64 | 0x00000008L)
+#define CONTEXT_FULL           (CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_FLOATING_POINT)
+
+#define THREAD_CREATE_FLAGS_CREATE_SUSPENDED 0x00000001
+
+typedef VOID (NTAPI* PKNORMAL_ROUTINE)(
+    PVOID NormalContext,
+    PVOID SystemArgument1,
+    PVOID SystemArgument2
+);
+
 /* ==================== PE 异常目录与 x64 栈展开结构 ==================== */
 #define IMAGE_DIRECTORY_ENTRY_EXCEPTION 3
 

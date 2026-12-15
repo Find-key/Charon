@@ -43,6 +43,8 @@ typedef struct _SPOOF_CONFIG {
     DWORD       Frame1PoolCount;                  /* +0x40: 候选中间帧数量 (1..CHARON_SPOOF_POOL_SIZE) */
     DWORD       Reserved;                         /* +0x44: 对齐填充 */
     SPOOF_FRAME Frame1Pool[CHARON_SPOOF_POOL_SIZE]; /* +0x48: 候选中间帧池（每项 16 字节） */
+    PVOID       SleepRetGadget;                   /* +0xC8: ntdll .text 内 add rsp, N; ret 帧地址 */
+    DWORD       SleepFrameSize;                   /* +0xD0: SleepRetGadget 对应栈帧大小 (>= 0x28) */
 } SPOOF_CONFIG;
 
 extern SPOOF_CONFIG g_SpoofConfig;

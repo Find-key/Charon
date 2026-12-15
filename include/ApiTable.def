@@ -119,6 +119,34 @@ API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtCreateThreadEx, (
     PVOID              AttributeList
 ))
 
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtGetContextThread, (
+    HANDLE   ThreadHandle,
+    PCONTEXT ThreadContext
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtQueueApcThread, (
+    HANDLE           ThreadHandle,
+    PKNORMAL_ROUTINE ApcRoutine,
+    PVOID            ApcArgument1,
+    PVOID            ApcArgument2,
+    PVOID            ApcArgument3
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtAlertResumeThread, (
+    HANDLE ThreadHandle,
+    PULONG PreviousSuspendCount
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtWaitForSingleObject, (
+    HANDLE         Handle,
+    BOOLEAN        Alertable,
+    PLARGE_INTEGER Timeout
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtTestAlert, (
+    VOID
+))
+
 /* 动态模块加载与导出解析 */
 API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, LdrLoadDll, (
     PWSTR           PathToFile,
