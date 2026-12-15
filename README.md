@@ -42,8 +42,8 @@ main() [src/main.c]
 | **Core** | `src/core/` | PEB 遍历、节区与导出表（EAT/序号/API Set 转发）解析、动态 API 绑定、无 CRT 字符串与哈希原语 |
 | **Syscalls** | `src/syscalls/` | `CHARON_NT(Name)` 双模式分发、SSN 提取与邻近存根推算、共享 `syscall; ret` 尾调用汇编存根 |
 | **Memory** | `src/memory/` | 虚拟内存分配/保护/释放/拷贝封装，以及基于 SSE2 加速的 1–8 字节 Gadget 模式搜索（`FindGadget`） |
-| **Evasion** | `src/evasion/` | 基于 `RtlCreateTimerQueue` + `CONTEXT` 链与临时密钥的周期性内存保护实验（`SleepObf`）；基于 `.pdata` 合法帧的 4 层合成栈帧跳板（`ShadowCall`） |
-| **Inject** | `src/inject/` | 受控远程线程实验模块（默认自测跳过，仅在显式配置实验 PID 时触发） |
+| **Evasion** | `src/evasion/` | 基于 `SLEEP_OBF_METHOD` 解耦支持 **Ekko**（TimerQueue + `RtlCaptureContext`）与 **Foliage**（挂起线程 + APC 链 + Moonwalk 合成栈帧）两种加密休眠策略；基于 `.pdata` 合法帧的 4 层合成栈帧跳板（`ShadowCall`） |
+| **Inject** | `src/inject/` | 提供远程线程（`RemoteThreadInject`）、线程枚举 APC（`ApcInject`）与挂起进程 EarlyBird APC（`EarlyBirdApcInject`）三种受控实验接口 |
 
 ---
 
@@ -123,14 +123,20 @@ zig build run -Dhash=splitmix64 -Dseed=0x1337CAFEBABE0001
 2. **PEBWalk**：编译期/运行期哈希一致性、常规导出、跨模块/API Set 导出转发及负向边界防御。
 3. **Memory & Gadget**：虚拟内存封装生命周期及 `InitSpoofConfig` 合法帧池初始化。
 4. **Syscalls**：`SyscallAddress` 定位、全表 SSN 绑定一致性与 `CHARON_NT` 实际调用校验。
-5. **SleepObf & ShadowCall**：`ShadowCall` 跳板下的连续休眠周期验证。
-
-测试结束输出汇总计数与 `SELFTEST: PASSED` / `SELFTEST: FAILED`。跨进程实验用例默认标记 `[SKIP]`，如需在受控实验环境中验证，可通过环境变量显式指定目标 PID：
+5. **SleepObf & ShadowCall**：`ShadowCall` 跳板下 `SLEEP_OBF_EKKO` 与 `SLEEP_OBF_FOLIAGE` 连续休眠周期及非法策略边界验证。
+6. **Inject**：负向参数边界校验；跨进程与 EarlyBird 实验用例默认标记 `[SKIP]`，可在受控实验环境中通过环境变量显式开启：
 
 ```powershell
+# 远程线程注入（或配合 CHARON_INJECT_MODE=apc 切换为 ApcInject）
 $env:CHARON_INJECT_PID = "<目标实验进程PID>"
+$env:CHARON_INJECT_MODE = "apc"
 zig build run
-Remove-Item Env:CHARON_INJECT_PID
+Remove-Item Env:CHARON_INJECT_PID, Env:CHARON_INJECT_MODE
+
+# EarlyBird APC 实验
+$env:CHARON_EARLYBIRD_PATH = "C:\Windows\System32\notepad.exe"
+zig build run
+Remove-Item Env:CHARON_EARLYBIRD_PATH
 ```
 
 ---

@@ -123,3 +123,22 @@ SYSCALL_ENTRY(NTSTATUS, NTAPI, NtWaitForSingleObject, (
 SYSCALL_ENTRY(NTSTATUS, NTAPI, NtTestAlert, (
     VOID
 ))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtOpenThread, (
+    PHANDLE            ThreadHandle,
+    ACCESS_MASK        DesiredAccess,
+    POBJECT_ATTRIBUTES ObjectAttributes,
+    PCLIENT_ID         ClientId
+))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtResumeThread, (
+    HANDLE ThreadHandle,
+    PULONG PreviousSuspendCount
+))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtQuerySystemInformation, (
+    ULONG  SystemInformationClass,
+    PVOID  SystemInformation,
+    ULONG  SystemInformationLength,
+    PULONG ReturnLength
+))

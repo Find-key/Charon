@@ -12,6 +12,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct _TEST_STATS {
     DWORD Passed;
@@ -376,22 +377,14 @@ static VOID TestSleepObf(TEST_STATS* stats) {
     TEST_CHECK(stats, true, "Boundary: ShadowCall(SleepObf, invalid method) safely ignored");
 }
 
-/** @brief 验证受控远程线程注入（需通过 CHARON_INJECT_PID 显式启用） */
+/** @brief 验证受控注入接口边界与环境变量触发的注入测试（默认 [SKIP]） */
 static VOID TestRemoteInject(TEST_STATS* stats) {
-    printf("=== RemoteThreadInject ===\n");
+    printf("=== Inject ===\n");
 
-    const char* envPid = getenv("CHARON_INJECT_PID");
-    if (!envPid || envPid[0] == '\0') {
-        TestSkip(stats, "RemoteThreadInject", "set CHARON_INJECT_PID=<pid> to enable");
-        return;
-    }
-
-    char*         endPtr = NULL;
-    unsigned long pid = strtoul(envPid, &endPtr, 10);
-    if (endPtr == envPid || *endPtr != '\0' || pid == 0 || pid > 0xFFFFFFFFUL) {
-        TEST_CHECK(stats, false, "Parse CHARON_INJECT_PID");
-        return;
-    }
+    TEST_CHECK(stats, !RemoteThreadInject(0, NULL), "Boundary: RemoteThreadInject(0, NULL) returns false");
+    TEST_CHECK(stats, !ApcInject(0, NULL), "Boundary: ApcInject(0, NULL) returns false");
+    TEST_CHECK(stats, !EarlyBirdApcInject(NULL, NULL), "Boundary: EarlyBirdApcInject(NULL, NULL) returns false");
+    TEST_CHECK(stats, !EarlyBirdApcInject(L"", NULL), "Boundary: EarlyBirdApcInject(empty, NULL) returns false");
 
     /* 仅用于实验室环境进程验证的演示弹窗负载 */
     static BYTE testCode[] =
@@ -421,7 +414,40 @@ static VOID TestRemoteInject(TEST_STATS* stats) {
         "\xff\xd5";
 
     ShellCode sc = { sizeof(testCode) - 1, testCode };
-    TEST_CHECK(stats, RemoteThreadInject((DWORD)pid, &sc), "RemoteThreadInject");
+
+    const char* envPid = getenv("CHARON_INJECT_PID");
+    if (!envPid || envPid[0] == '\0') {
+        TestSkip(stats, "RemoteThreadInject / ApcInject", "set CHARON_INJECT_PID=<pid> to enable");
+    } else {
+        char*         endPtr = NULL;
+        unsigned long pid = strtoul(envPid, &endPtr, 10);
+        if (endPtr == envPid || *endPtr != '\0' || pid == 0 || pid > 0xFFFFFFFFUL) {
+            TEST_CHECK(stats, false, "Parse CHARON_INJECT_PID");
+        } else {
+            const char* mode = getenv("CHARON_INJECT_MODE");
+            if (mode && strcmp(mode, "apc") == 0) {
+                TEST_CHECK(stats, ApcInject((DWORD)pid, &sc), "ApcInject");
+            } else {
+                TEST_CHECK(stats, RemoteThreadInject((DWORD)pid, &sc), "RemoteThreadInject");
+            }
+        }
+    }
+
+    const char* envEarlyBird = getenv("CHARON_EARLYBIRD_PATH");
+    if (!envEarlyBird || envEarlyBird[0] == '\0') {
+        TestSkip(stats, "EarlyBirdApcInject", "set CHARON_EARLYBIRD_PATH=<exe> to enable");
+    } else {
+        WCHAR widePath[260] = { 0 };
+        SIZE_T len = strlen(envEarlyBird);
+        if (len >= 260) {
+            TEST_CHECK(stats, false, "Parse CHARON_EARLYBIRD_PATH (too long)");
+        } else {
+            for (SIZE_T i = 0; i <= len; i++) {
+                widePath[i] = (WCHAR)(unsigned char)envEarlyBird[i];
+            }
+            TEST_CHECK(stats, EarlyBirdApcInject(widePath, &sc), "EarlyBirdApcInject");
+        }
+    }
 }
 
 /**

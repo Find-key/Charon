@@ -364,3 +364,77 @@ static const ACCESS_MASK PROCESS_VM_OPERATION  = 0x0008;
 static const ACCESS_MASK PROCESS_VM_WRITE      = 0x0020;
 
 static const ACCESS_MASK THREAD_ALL_ACCESS     = 0x001FFFFF;
+static const ACCESS_MASK THREAD_SET_CONTEXT    = 0x0010;
+
+static const DWORD CREATE_SUSPENDED            = 0x00000004;
+static const NTSTATUS STATUS_INFO_LENGTH_MISMATCH = ((NTSTATUS)0xC0000004L);
+
+/* ==================== 进程创建与系统信息结构 ==================== */
+typedef struct _STARTUPINFOW {
+    DWORD  cb;
+    LPWSTR lpReserved;
+    LPWSTR lpDesktop;
+    LPWSTR lpTitle;
+    DWORD  dwX;
+    DWORD  dwY;
+    DWORD  dwXSize;
+    DWORD  dwYSize;
+    DWORD  dwXCountChars;
+    DWORD  dwYCountChars;
+    DWORD  dwFillAttribute;
+    DWORD  dwFlags;
+    WORD   wShowWindow;
+    WORD   cbReserved2;
+    PBYTE  lpReserved2;
+    HANDLE hStdInput;
+    HANDLE hStdOutput;
+    HANDLE hStdError;
+} STARTUPINFOW, *LPSTARTUPINFOW;
+
+typedef struct _PROCESS_INFORMATION {
+    HANDLE hProcess;
+    HANDLE hThread;
+    DWORD  dwProcessId;
+    DWORD  dwThreadId;
+} PROCESS_INFORMATION, *LPPROCESS_INFORMATION;
+
+typedef struct _SYSTEM_THREAD_INFORMATION {
+    LARGE_INTEGER KernelTime;
+    LARGE_INTEGER UserTime;
+    LARGE_INTEGER CreateTime;
+    ULONG         WaitTime;
+    PVOID         StartAddress;
+    CLIENT_ID     ClientId;
+    LONG          Priority;
+    LONG          BasePriority;
+    ULONG         ContextSwitches;
+    ULONG         ThreadState;
+    ULONG         WaitReason;
+} SYSTEM_THREAD_INFORMATION, *PSYSTEM_THREAD_INFORMATION;
+
+typedef struct _SYSTEM_PROCESS_INFORMATION {
+    ULONG                     NextEntryOffset;
+    ULONG                     NumberOfThreads;
+    BYTE                      Reserved1[48];
+    UNICODE_STRING            ImageName;
+    LONG                      BasePriority;
+    HANDLE                    UniqueProcessId;
+    PVOID                     Reserved2;
+    ULONG                     HandleCount;
+    ULONG                     SessionId;
+    PVOID                     Reserved3;
+    SIZE_T                    PeakVirtualSize;
+    SIZE_T                    VirtualSize;
+    ULONG                     Reserved4;
+    SIZE_T                    PeakWorkingSetSize;
+    SIZE_T                    WorkingSetSize;
+    PVOID                     Reserved5;
+    SIZE_T                    QuotaPagedPoolUsage;
+    PVOID                     Reserved6;
+    SIZE_T                    QuotaNonPagedPoolUsage;
+    SIZE_T                    PagefileUsage;
+    SIZE_T                    PeakPagefileUsage;
+    SIZE_T                    PrivatePageCount;
+    LARGE_INTEGER             Reserved7[6];
+    SYSTEM_THREAD_INFORMATION Threads[1];
+} SYSTEM_PROCESS_INFORMATION, *PSYSTEM_PROCESS_INFORMATION;
