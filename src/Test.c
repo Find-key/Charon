@@ -284,9 +284,13 @@ static VOID TestSyscalls(TEST_STATS* stats) {
     TestSkip(stats, "Indirect syscall SSN table & trampoline", "CHARON_USE_INDIRECT_SYSCALL=0 (invoke=api)");
 #endif
 
+    WORD sortSsn = 0;
     TEST_CHECK(stats,
         ntAlloc != NULL && MatchSSN(ntAlloc, &matchSsn) && CalculateSSN(ntAlloc, &calcSsn) && matchSsn == calcSsn,
         "CalculateSSN neighbor inference matches MatchSSN");
+    TEST_CHECK(stats,
+        ntAlloc != NULL && SortSSN(ntAlloc, &sortSsn) && sortSsn == matchSsn,
+        "SortSSN Zw* RVA ordering matches MatchSSN");
 
     BYTE hookJmp32[32] = { 0xE9, 0x11, 0x22, 0x33, 0x44 };
     BYTE hookJmp8[32] = { 0xEB, 0x10 };
@@ -297,6 +301,9 @@ static VOID TestSyscalls(TEST_STATS* stats) {
         !GetSSN(ntAlloc, NULL) &&
         !MatchSSN(NULL, &ssn) &&
         !CalculateSSN(NULL, &ssn) &&
+        !SortSSN(NULL, &ssn) &&
+        !SortSSN(ntAlloc, NULL) &&
+        !SortSSN(hookJmp32, &ssn) &&
         !MatchSSN(hookJmp32, &ssn) &&
         !MatchSSN(hookJmp8, &ssn) &&
         !MatchSSN(hookIndirect, &ssn) &&

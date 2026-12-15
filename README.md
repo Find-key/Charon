@@ -40,7 +40,7 @@ main() [src/main.c]
 | 模块 | 路径 | 职责说明 |
 | :--- | :--- | :--- |
 | **Core** | `src/core/` | PEB 遍历、节区与导出表（EAT/序号/API Set 转发）解析、动态 API 绑定、无 CRT 字符串与哈希原语 |
-| **Syscalls** | `src/syscalls/` | `CHARON_NT(Name)` 双模式分发、SSN 提取与邻近存根推算、共享 `syscall; ret` 尾调用汇编存根 |
+| **Syscalls** | `src/syscalls/` | `CHARON_NT(Name)` 双模式分发、三级 SSN 解析链（`MatchSSN` 直接匹配 -> `CalculateSSN` 邻近存根推算 -> `SortSSN` `Zw*` 导出 RVA 排序推算）、共享 `syscall; ret` 尾调用汇编存根 |
 | **Memory** | `src/memory/` | 虚拟内存分配/保护/释放/拷贝封装，以及基于 SSE2 加速的 1–8 字节 Gadget 模式搜索（`FindGadget`） |
 | **Evasion** | `src/evasion/` | 基于 `SLEEP_OBF_METHOD` 解耦支持 **Ekko**（TimerQueue + `RtlCaptureContext`）与 **Foliage**（挂起线程 + APC 链 + Moonwalk 合成栈帧）两种加密休眠策略；基于 `.pdata` 合法帧的 4 层合成栈帧跳板（`ShadowCall`） |
 | **Inject** | `src/inject/` | 提供远程线程（`RemoteThreadInject`）、线程枚举 APC（`ApcInject`）与挂起进程 EarlyBird APC（`EarlyBirdApcInject`）三种受控实验接口 |

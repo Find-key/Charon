@@ -67,7 +67,8 @@ WORD GetSyscallSSN(SYSCALL_ID id);
 /**
  * @brief 解析系统调用函数对应的系统调用号（SSN）
  *
- * @details 优先直接匹配存根字节序；若函数已被 Hook，则尝试通过邻近存根推算。
+ * @details 优先直接匹配存根字节序；若函数已被 Hook，依次尝试邻近存根推算（CalculateSSN）
+ *          与 ntdll Zw* 导出地址排序推算（SortSSN）。
  *
  * @param[in]   funcaddr  ntdll 中 Nt/Zw 导出函数地址
  * @param[out]  ssn       接收系统调用号的输出指针
@@ -95,3 +96,15 @@ bool MatchSSN(PVOID funcaddr, PWORD ssn);
  * @return bool  推算成功返回 true，否则返回 false
  */
 bool CalculateSSN(PVOID funcaddr, PWORD ssn);
+
+/**
+ * @brief 通过对 ntdll 全部 Zw* 导出函数 RVA 升序排序推算目标存根的 SSN（NR）
+ *
+ * @details 不依赖存根内部字节序（对全量内联 Hook 免疫），排序后目标 RVA 的 0 起始下标即为 SSN。
+ *
+ * @param[in]   funcaddr  ntdll 中 Nt/Zw 系统调用函数起始地址
+ * @param[out]  ssn       接收推算系统调用号的输出指针
+ *
+ * @return bool  推算成功返回 true，否则返回 false
+ */
+bool SortSSN(PVOID funcaddr, PWORD ssn);
