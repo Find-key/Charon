@@ -9,68 +9,121 @@
 #define CHARON_MAX_FORWARD_DEPTH 16
 #define CHARON_MAX_DLL_NAME      260
 
-typedef struct _EAT_INFO {
-    PBYTE  Base;
-    DWORD  EatRva;
-    DWORD  EatSize;
-    DWORD  OrdinalBase;
-    DWORD  NumberOfFunctions;
-    DWORD  NumberOfNames;
-    PDWORD AddressOfFunctions;
-    PDWORD AddressOfNames;
-    PWORD  AddressOfNameOrdinals;
-} EAT_INFO;
-
 static PBYTE PEBAddress = NULL;
 static PBYTE LdrAddress = NULL;
-static PBYTE InLoadOrderListHead = NULL;
+static PLIST_ENTRY InLoadOrderListHead = NULL;
 
 static PVOID GetFuncAddrByNameImpl(HMODULE dll, PCSTR funcname, DWORD depth);
 static PVOID GetFuncAddrByHashImpl(HMODULE dll, DWORD64 hash, DWORD depth);
 static PVOID GetFuncAddrByOrdinalImpl(HMODULE dll, ULONG ordinal, DWORD depth);
 
-/**
- * @brief 提取 DLL 导出目录（EAT）的关键表指针与边界信息
- */
-static bool GetEatInfo(HMODULE dll, EAT_INFO* eat) {
+/** @brief 校验 RVA 区间 [rva, rva + size) 是否安全落在 [0, imageSize] 内（防整数溢出） */
+static bool IsRvaRangeInImage(DWORD imageSize, DWORD rva, SIZE_T size) {
+    return rva <= imageSize && size <= (SIZE_T)(imageSize - rva);
+}
+
+/** @brief 校验以 '\0' 结尾的字符串在给定上界内完整结束（防越界读） */
+static bool IsBoundedCStrValid(PBYTE base, DWORD limitSize, DWORD rva) {
+    if (!base || rva >= limitSize) {
+        return false;
+    }
+    for (DWORD off = rva; off < limitSize; off++) {
+        if (base[off] == '\0') {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool GetPeNtHeaders64(PVOID img, PIMAGE_NT_HEADERS64* outNt, DWORD* outImageSize) {
+    if (!img || !outNt || !outImageSize) {
+        return false;
+    }
+
+    PBYTE             base = (PBYTE)img;
+    PIMAGE_DOS_HEADER dos = (PIMAGE_DOS_HEADER)base;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
+        return false;
+    }
+    if (dos->e_lfanew < sizeof(IMAGE_DOS_HEADER) || dos->e_lfanew > 0x10000000U) {
+        return false;
+    }
+
+    PIMAGE_NT_HEADERS64 nt = (PIMAGE_NT_HEADERS64)(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) {
+        return false;
+    }
+    if (nt->FileHeader.SizeOfOptionalHeader < sizeof(IMAGE_OPTIONAL_HEADER64)) {
+        return false;
+    }
+    if (nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
+        return false;
+    }
+
+    DWORD imageSize = nt->OptionalHeader.SizeOfImage;
+    if (!IsRvaRangeInImage(imageSize, dos->e_lfanew, sizeof(IMAGE_NT_HEADERS64))) {
+        return false;
+    }
+
+    *outNt = nt;
+    *outImageSize = imageSize;
+    return true;
+}
+
+bool GetEatInfo(HMODULE dll, EAT_INFO* eat) {
     if (!dll || !eat) {
         return false;
     }
 
-    PBYTE base = (PBYTE)dll;
-    if (*(PWORD)base != 0x5A4D) {
+    PIMAGE_NT_HEADERS64 nt = NULL;
+    DWORD               imageSize = 0;
+    if (!GetPeNtHeaders64(dll, &nt, &imageSize)) {
         return false;
     }
 
-    PBYTE ntHeader = *(PDWORD)(base + 0x3C) + base;
-    if (*(PDWORD)ntHeader != 0x00004550) {
+    if (nt->OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_EXPORT) {
         return false;
     }
 
-    DWORD eatRva = *(PDWORD)(ntHeader + 0x88);
-    DWORD eatSize = *(PDWORD)(ntHeader + 0x8C);
-    if (!eatRva || !eatSize) {
+    DWORD eatRva = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress;
+    DWORD eatSize = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size;
+    if (!eatRva || eatSize < sizeof(IMAGE_EXPORT_DIRECTORY) || !IsRvaRangeInImage(imageSize, eatRva, eatSize)) {
         return false;
     }
 
-    PBYTE eatAddr = base + eatRva;
-    DWORD funcsRva = *(PDWORD)(eatAddr + 0x1C);
-    if (!funcsRva) {
+    PBYTE                   base = (PBYTE)dll;
+    PIMAGE_EXPORT_DIRECTORY dir = (PIMAGE_EXPORT_DIRECTORY)(base + eatRva);
+    if (!dir->NumberOfFunctions || !dir->AddressOfFunctions) {
+        return false;
+    }
+    if (!IsRvaRangeInImage(imageSize, dir->AddressOfFunctions, (SIZE_T)dir->NumberOfFunctions * sizeof(DWORD))) {
         return false;
     }
 
-    DWORD namesRva = *(PDWORD)(eatAddr + 0x20);
-    DWORD ordinalsRva = *(PDWORD)(eatAddr + 0x24);
+    PDWORD addrNames = NULL;
+    PWORD  addrOrds = NULL;
+    if (dir->NumberOfNames > 0) {
+        if (!dir->AddressOfNames || !dir->AddressOfNameOrdinals) {
+            return false;
+        }
+        if (!IsRvaRangeInImage(imageSize, dir->AddressOfNames, (SIZE_T)dir->NumberOfNames * sizeof(DWORD)) ||
+            !IsRvaRangeInImage(imageSize, dir->AddressOfNameOrdinals, (SIZE_T)dir->NumberOfNames * sizeof(WORD))) {
+            return false;
+        }
+        addrNames = (PDWORD)(base + dir->AddressOfNames);
+        addrOrds = (PWORD)(base + dir->AddressOfNameOrdinals);
+    }
 
     eat->Base = base;
+    eat->ImageSize = imageSize;
     eat->EatRva = eatRva;
     eat->EatSize = eatSize;
-    eat->OrdinalBase = *(PDWORD)(eatAddr + 0x10);
-    eat->NumberOfFunctions = *(PDWORD)(eatAddr + 0x14);
-    eat->NumberOfNames = *(PDWORD)(eatAddr + 0x18);
-    eat->AddressOfFunctions = (PDWORD)(funcsRva + base);
-    eat->AddressOfNames = namesRva ? (PDWORD)(namesRva + base) : NULL;
-    eat->AddressOfNameOrdinals = ordinalsRva ? (PWORD)(ordinalsRva + base) : NULL;
+    eat->OrdinalBase = dir->Base;
+    eat->NumberOfFunctions = dir->NumberOfFunctions;
+    eat->NumberOfNames = dir->NumberOfNames;
+    eat->AddressOfFunctions = (PDWORD)(base + dir->AddressOfFunctions);
+    eat->AddressOfNames = addrNames;
+    eat->AddressOfNameOrdinals = addrOrds;
     return true;
 }
 
@@ -235,11 +288,14 @@ static PVOID ResolveForwarder(PCSTR forwarder, DWORD depth) {
  * @brief 将导出项 RVA 解析为最终函数地址（若落在 EAT 区间内则处理导出转发）
  */
 static PVOID ResolveExportRva(const EAT_INFO* eat, DWORD funcRva, DWORD depth) {
-    if (!funcRva) {
+    if (!funcRva || funcRva >= eat->ImageSize) {
         return NULL;
     }
 
     if (eat->EatRva <= funcRva && funcRva < eat->EatRva + eat->EatSize) {
+        if (!IsBoundedCStrValid(eat->Base, eat->EatRva + eat->EatSize, funcRva)) {
+            return NULL;
+        }
         return ResolveForwarder((PCSTR)(eat->Base + funcRva), depth);
     }
 
@@ -257,7 +313,11 @@ static PVOID GetFuncAddrByNameImpl(HMODULE dll, PCSTR funcname, DWORD depth) {
     }
 
     for (DWORD i = 0; i < eat.NumberOfNames; i++) {
-        if (CmpStrsIgnCase(funcname, (PCSTR)(eat.AddressOfNames[i] + eat.Base))) {
+        DWORD nameRva = eat.AddressOfNames[i];
+        if (!IsBoundedCStrValid(eat.Base, eat.ImageSize, nameRva)) {
+            continue;
+        }
+        if (CmpStrs(funcname, (PCSTR)(eat.Base + nameRva))) {
             WORD ordIdx = eat.AddressOfNameOrdinals[i];
             if (ordIdx >= eat.NumberOfFunctions) {
                 return NULL;
@@ -288,51 +348,57 @@ static PVOID GetFuncAddrByOrdinalImpl(HMODULE dll, ULONG ordinal, DWORD depth) {
 }
 
 /**
- * @brief 提取 PE 映像基址、节区数量及节表起始地址
+ * @brief 提取 PE32+ 映像基址、节区数量、节表起始地址及映像大小（含边界校验）
  */
-static bool GetSectionsTable(PVOID img, PBYTE* baseOut, WORD* countOut, PBYTE* tableOut) {
-    if (!img || !baseOut || !countOut || !tableOut) {
+static bool GetSectionsTable(
+    PVOID                 img,
+    PBYTE*                baseOut,
+    WORD*                 countOut,
+    PIMAGE_SECTION_HEADER* tableOut,
+    DWORD*                imageSizeOut) {
+    if (!img || !baseOut || !countOut || !tableOut || !imageSizeOut) {
         return false;
     }
 
-    PBYTE base = (PBYTE)img;
-    if (*(PWORD)base != 0x5A4D) {
+    PIMAGE_NT_HEADERS64 nt = NULL;
+    DWORD               imageSize = 0;
+    if (!GetPeNtHeaders64(img, &nt, &imageSize)) {
         return false;
     }
 
-    PBYTE ntHeader = *(PDWORD)(base + 0x3C) + base;
-    if (*(PDWORD)ntHeader != 0x00004550) {
+    PBYTE                 base = (PBYTE)img;
+    WORD                  numSections = nt->FileHeader.NumberOfSections;
+    PIMAGE_SECTION_HEADER table = (PIMAGE_SECTION_HEADER)(
+        (PBYTE)&nt->OptionalHeader + nt->FileHeader.SizeOfOptionalHeader);
+    DWORD tableOffset = (DWORD)((PBYTE)table - base);
+    if (!IsRvaRangeInImage(imageSize, tableOffset, (SIZE_T)numSections * sizeof(IMAGE_SECTION_HEADER))) {
         return false;
     }
 
     *baseOut = base;
-    *countOut = *(PWORD)(ntHeader + 6);
-    *tableOut = *(PWORD)(ntHeader + 4 + 0x10) + 4 + 20 + ntHeader;
+    *countOut = numSections;
+    *tableOut = table;
+    *imageSizeOut = imageSize;
     return true;
 }
 
-/**
- * @brief 获取 PE 映像中指定名称节区的内存地址与大小
- *
- * @param[in]   img   PE 映像基址
- * @param[in]   name  节区名称（如 ".text"）
- * @param[out]  sec   接收节区信息的输出结构体指针
- *
- * @return bool  找到并写入 sec 返回 true，否则返回 false
- */
 bool GetSectionAddrByName(PVOID img, PCSTR name, SectionInfo* sec) {
-    PBYTE base = NULL;
-    WORD  numberOfSections = 0;
-    PBYTE sectionsTable = NULL;
-    if (!name || !sec || !GetSectionsTable(img, &base, &numberOfSections, &sectionsTable)) {
+    PBYTE                 base = NULL;
+    WORD                  numberOfSections = 0;
+    PIMAGE_SECTION_HEADER sectionsTable = NULL;
+    DWORD                 imageSize = 0;
+    if (!name || !sec || !GetSectionsTable(img, &base, &numberOfSections, &sectionsTable, &imageSize)) {
         return false;
     }
 
     for (WORD i = 0; i < numberOfSections; i++) {
-        /* 通过比对 SectionsTable 每项的 SectionName 字段定位目标节区 */
-        if (CmpStrsIgnCase(name, (PCSTR)(sectionsTable + i * 0x28))) {
-            sec->addr = *(PDWORD)(sectionsTable + 0x28 * i + 0xC) + base;
-            sec->size = *(PDWORD)(sectionsTable + 0x28 * i + 0x8);
+        PIMAGE_SECTION_HEADER sh = &sectionsTable[i];
+        if (CmpStrToFixedIgnCase(name, (PCSTR)sh->Name, IMAGE_SIZEOF_SHORT_NAME)) {
+            if (!IsRvaRangeInImage(imageSize, sh->VirtualAddress, sh->Misc.VirtualSize)) {
+                return false;
+            }
+            sec->addr = base + sh->VirtualAddress;
+            sec->size = sh->Misc.VirtualSize;
             return true;
         }
     }
@@ -340,27 +406,23 @@ bool GetSectionAddrByName(PVOID img, PCSTR name, SectionInfo* sec) {
     return false;
 }
 
-/**
- * @brief 通过节区名称哈希获取 PE 映像中指定节区的内存地址与大小
- *
- * @param[in]   img   PE 映像基址
- * @param[in]   hash  由 Hash 计算的节区名称哈希值（忽略 ASCII 大小写）
- * @param[out]  sec   接收节区信息的输出结构体指针
- *
- * @return bool  找到并写入 sec 返回 true，否则返回 false
- */
 bool GetSectionAddrByHash(PVOID img, DWORD64 hash, SectionInfo* sec) {
-    PBYTE base = NULL;
-    WORD  numberOfSections = 0;
-    PBYTE sectionsTable = NULL;
-    if (!sec || !GetSectionsTable(img, &base, &numberOfSections, &sectionsTable)) {
+    PBYTE                 base = NULL;
+    WORD                  numberOfSections = 0;
+    PIMAGE_SECTION_HEADER sectionsTable = NULL;
+    DWORD                 imageSize = 0;
+    if (!sec || !GetSectionsTable(img, &base, &numberOfSections, &sectionsTable, &imageSize)) {
         return false;
     }
 
     for (WORD i = 0; i < numberOfSections; i++) {
-        if (hash == HashIgnCaseN((PCSTR)(sectionsTable + i * 0x28), 8)) {
-            sec->addr = *(PDWORD)(sectionsTable + 0x28 * i + 0xC) + base;
-            sec->size = *(PDWORD)(sectionsTable + 0x28 * i + 0x8);
+        PIMAGE_SECTION_HEADER sh = &sectionsTable[i];
+        if (hash == HashIgnCaseN((PCSTR)sh->Name, IMAGE_SIZEOF_SHORT_NAME)) {
+            if (!IsRvaRangeInImage(imageSize, sh->VirtualAddress, sh->Misc.VirtualSize)) {
+                return false;
+            }
+            sec->addr = base + sh->VirtualAddress;
+            sec->size = sh->Misc.VirtualSize;
             return true;
         }
     }
@@ -372,13 +434,17 @@ bool GetSectionAddrByHash(PVOID img, DWORD64 hash, SectionInfo* sec) {
  * @brief 初始化 PEB、Ldr、InLoadOrderModuleList 及主映像全局信息
  */
 VOID PLIInit(VOID) {
-    PEBAddress = (PBYTE)__readgsqword(0x60);
-    LdrAddress = *(PBYTE*)(PEBAddress + 0x18);
-    InLoadOrderListHead = LdrAddress + 0x10;
+    PPEB peb = (PPEB)__readgsqword(0x60);
+    PEBAddress = (PBYTE)peb;
+    LdrAddress = (PBYTE)peb->Ldr;
+    InLoadOrderListHead = &peb->Ldr->InLoadOrderModuleList;
 
-    ImageAddress = *(PVOID*)(PEBAddress + 0x10);
-    PBYTE NtHeader = *(PDWORD)((PBYTE)ImageAddress + 0x3C) + (PBYTE)ImageAddress;
-    ImageSize = *(PDWORD)(NtHeader + 0x50);
+    ImageAddress = peb->ImageBaseAddress;
+    PIMAGE_NT_HEADERS64 nt = NULL;
+    DWORD               imgSize = 0;
+    if (GetPeNtHeaders64(ImageAddress, &nt, &imgSize)) {
+        ImageSize = imgSize;
+    }
 
 #if CHARON_USE_HASH_SECTION
     GetSectionAddrByHash(ImageAddress, CHARON_HASH_SEC_TEXT, &Text);
@@ -387,50 +453,40 @@ VOID PLIInit(VOID) {
 #endif
 }
 
-/**
- * @brief 通过动态链接库（DLL）的名称来获取在内存中的基地址
- *
- * @details 不断比对 InLoadOrderModuleList 中每一项的 BaseDllName 的值
- *
- * @param[in]  dllname  动态链接库的名称
- *
- * @return HMODULE  成功返回动态链接库基址，失败返回 NULL
- */
 HMODULE GetDLLBaseAddrByName(PCSTR dllname) {
     if (!dllname || !InLoadOrderListHead) {
         return NULL;
     }
 
-    for (PBYTE entry = *(PBYTE*)InLoadOrderListHead;
-         entry != InLoadOrderListHead;
-         entry = *(PBYTE*)entry) {
-        PCWSTR baseName = *(PCWSTR*)(entry + 0x60);
-        if (baseName && CmpStrAndUniIgnCase(dllname, baseName)) {
-            return *(HMODULE*)(entry + 0x30);
+    for (PLIST_ENTRY link = InLoadOrderListHead->Flink;
+         link != InLoadOrderListHead;
+         link = link->Flink) {
+        PLDR_DATA_TABLE_ENTRY entry = (PLDR_DATA_TABLE_ENTRY)link;
+        if (entry->BaseDllName.Buffer && entry->BaseDllName.Length > 0) {
+            SIZE_T charLen = entry->BaseDllName.Length / sizeof(WCHAR);
+            if (CmpStrAndUniIgnCaseN(dllname, entry->BaseDllName.Buffer, charLen)) {
+                return (HMODULE)entry->DllBase;
+            }
         }
     }
 
     return NULL;
 }
 
-/**
- * @brief 通过动态链接库（DLL）名称的哈希值来获取在内存中的基地址
- *
- * @param[in]  hash  动态链接库名称的哈希值
- *
- * @return HMODULE  成功返回动态链接库基址，失败返回 NULL
- */
 HMODULE GetDLLBaseAddrByHash(DWORD64 hash) {
     if (!InLoadOrderListHead) {
         return NULL;
     }
 
-    for (PBYTE entry = *(PBYTE*)InLoadOrderListHead;
-         entry != InLoadOrderListHead;
-         entry = *(PBYTE*)entry) {
-        PCWSTR baseName = *(PCWSTR*)(entry + 0x60);
-        if (baseName && hash == HashUni(baseName)) {
-            return *(HMODULE*)(entry + 0x30);
+    for (PLIST_ENTRY link = InLoadOrderListHead->Flink;
+         link != InLoadOrderListHead;
+         link = link->Flink) {
+        PLDR_DATA_TABLE_ENTRY entry = (PLDR_DATA_TABLE_ENTRY)link;
+        if (entry->BaseDllName.Buffer && entry->BaseDllName.Length > 0) {
+            SIZE_T charLen = entry->BaseDllName.Length / sizeof(WCHAR);
+            if (hash == HashUniLen(entry->BaseDllName.Buffer, charLen)) {
+                return (HMODULE)entry->DllBase;
+            }
         }
     }
 
@@ -462,7 +518,11 @@ static PVOID GetFuncAddrByHashImpl(HMODULE dll, DWORD64 hash, DWORD depth) {
     }
 
     for (DWORD i = 0; i < eat.NumberOfNames; i++) {
-        if (hash == Hash((PCSTR)(eat.AddressOfNames[i] + eat.Base))) {
+        DWORD nameRva = eat.AddressOfNames[i];
+        if (!IsBoundedCStrValid(eat.Base, eat.ImageSize, nameRva)) {
+            continue;
+        }
+        if (hash == Hash((PCSTR)(eat.Base + nameRva))) {
             WORD ordIdx = eat.AddressOfNameOrdinals[i];
             if (ordIdx >= eat.NumberOfFunctions) {
                 return NULL;

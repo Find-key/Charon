@@ -33,104 +33,144 @@ static DWORD64 HashFinish(DWORD64 hash) {
 
 /* ==================== 字符串比较实现 ==================== */
 
-/**
- * @brief 忽略大小写比较两个 ANSI 字符串
- *
- * @param[in]  str1  第一个以 '\0' 结尾的 ANSI 字符串
- * @param[in]  str2  第二个以 '\0' 结尾的 ANSI 字符串
- *
- * @return bool  相等返回 true，否则返回 false
- */
-bool CmpStrsIgnCase(PCSTR str1, PCSTR str2) {
-    DWORD i = 0;
-    for (;; i++) {
-        CHAR a = str1[i];
-        if ('a' <= a && a <= 'z') {
-            a -= 32;
-        }
+static CHAR AsciiToUpperA(CHAR ch) {
+    return ('a' <= ch && ch <= 'z') ? (CHAR)(ch - 32) : ch;
+}
 
-        CHAR b = str2[i];
-        if ('a' <= b && b <= 'z') {
-            b -= 32;
+static WCHAR AsciiToUpperW(WCHAR ch) {
+    return (L'a' <= ch && ch <= L'z') ? (WCHAR)(ch - 32) : ch;
+}
+
+bool CmpStrs(PCSTR str1, PCSTR str2) {
+    if (!str1 || !str2) {
+        return false;
+    }
+
+    for (SIZE_T i = 0;; i++) {
+        if (str1[i] != str2[i]) {
+            return false;
         }
+        if (str1[i] == '\0') {
+            return true;
+        }
+    }
+}
+
+bool CmpStrsIgnCase(PCSTR str1, PCSTR str2) {
+    if (!str1 || !str2) {
+        return false;
+    }
+
+    for (SIZE_T i = 0;; i++) {
+        CHAR a = AsciiToUpperA(str1[i]);
+        CHAR b = AsciiToUpperA(str2[i]);
 
         if (a != b) {
             return false;
         }
-
-        if (a == 0) {
+        if (a == '\0') {
             return true;
         }
     }
 }
 
-/**
- * @brief 忽略大小写比较 ANSI 字符串与 UTF-16LE 宽字符串
- *
- * @param[in]  str  以 '\0' 结尾的 ANSI 字符串
- * @param[in]  uni  以 L'\0' 结尾的宽字符串
- *
- * @return bool  相等返回 true，否则返回 false
- */
-bool CmpStrAndUniIgnCase(PCSTR str, PCWSTR uni) {
-    DWORD i = 0;
-    for (;; i++) {
-        CHAR a = str[i];
-        if ('a' <= a && a <= 'z') {
-            a -= 32;
-        }
+bool CmpStrToFixedIgnCase(PCSTR str, PCSTR fixedBuf, SIZE_T fixedLen) {
+    if (!str || !fixedBuf) {
+        return false;
+    }
 
-        WCHAR b = uni[i];
-        if (L'a' <= b && b <= L'z') {
-            b -= 32;
+    for (SIZE_T i = 0; i < fixedLen; i++) {
+        CHAR a = AsciiToUpperA(str[i]);
+        CHAR b = AsciiToUpperA(fixedBuf[i]);
+
+        if (a != b) {
+            return false;
         }
+        if (a == '\0') {
+            return true;
+        }
+    }
+
+    return str[fixedLen] == '\0';
+}
+
+bool CmpStrAndUniIgnCase(PCSTR str, PCWSTR uni) {
+    if (!str || !uni) {
+        return false;
+    }
+
+    for (SIZE_T i = 0;; i++) {
+        CHAR  a = AsciiToUpperA(str[i]);
+        WCHAR b = AsciiToUpperW(uni[i]);
 
         if ((WCHAR)(BYTE)a != b) {
             return false;
         }
-
-        if (a == 0) {
+        if (a == '\0') {
             return true;
         }
     }
 }
 
+bool CmpStrAndUniIgnCaseN(PCSTR str, PCWSTR uni, SIZE_T uniCharLen) {
+    if (!str || !uni) {
+        return false;
+    }
+
+    for (SIZE_T i = 0; i < uniCharLen; i++) {
+        CHAR  a = AsciiToUpperA(str[i]);
+        WCHAR b = AsciiToUpperW(uni[i]);
+
+        if ((WCHAR)(BYTE)a != b) {
+            return false;
+        }
+        if (a == '\0') {
+            return true;
+        }
+    }
+
+    return str[uniCharLen] == '\0';
+}
+
 /* ==================== 哈希计算实现 ==================== */
 
-/**
- * @brief 计算 ANSI 字符串的哈希值（区分大小写，算法由 charon.zon 配置）
- *
- * @param[in]  str  以 '\0' 结尾的 ANSI 字符串
- *
- * @return DWORD64  64 位哈希值（str 为 NULL 时返回 0）
- */
 DWORD64 Hash(PCSTR str) {
     if (!str) {
         return 0;
     }
 
     DWORD64 hash = CHARON_HASH_SEED;
-    for (DWORD i = 0; str[i] != '\0'; i++) {
+    for (SIZE_T i = 0; str[i] != '\0'; i++) {
         hash = HashStep(hash, (BYTE)str[i]);
     }
 
     return HashFinish(hash);
 }
 
-/**
- * @brief 计算 UTF-16LE 宽字符串的哈希值（忽略 ASCII 大小写，算法由 charon.zon 配置）
- *
- * @param[in]  str  以 L'\0' 结尾的宽字符串
- *
- * @return DWORD64  64 位哈希值（str 为 NULL 时返回 0）
- */
 DWORD64 HashUni(PCWSTR str) {
     if (!str) {
         return 0;
     }
 
     DWORD64 hash = CHARON_HASH_SEED;
-    for (DWORD i = 0; str[i] != L'\0'; i++) {
+    for (SIZE_T i = 0; str[i] != L'\0'; i++) {
+        WCHAR ch = str[i];
+        if (L'A' <= ch && ch <= L'Z') {
+            ch += 32;
+        }
+        hash = HashStep(hash, ch);
+    }
+
+    return HashFinish(hash);
+}
+
+DWORD64 HashUniLen(PCWSTR str, SIZE_T charLen) {
+    if (!str) {
+        return 0;
+    }
+
+    DWORD64 hash = CHARON_HASH_SEED;
+    for (SIZE_T i = 0; i < charLen && str[i] != L'\0'; i++) {
         WCHAR ch = str[i];
         if (L'A' <= ch && ch <= L'Z') {
             ch += 32;

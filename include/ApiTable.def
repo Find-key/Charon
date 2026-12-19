@@ -48,6 +48,21 @@ API_ENTRY(MOD_KERNEL32, BOOL, WINAPI, CreateProcessW, (
 
 /* ==================== ntdll.dll ==================== */
 
+/* 动态模块加载与导出解析（置于首位：确保后续 API 在 Name 模式下可复用 LdrGetProcedureAddress 回退） */
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, LdrLoadDll, (
+    PWSTR           PathToFile,
+    PULONG          DllCharacteristics,
+    PUNICODE_STRING DllName,
+    PVOID*          DllHandle
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, LdrGetProcedureAddress, (
+    PVOID        DllHandle,
+    PANSI_STRING ProcedureName,
+    ULONG        ProcedureNumber,
+    PVOID*       ProcedureAddress
+))
+
 /* 内核事件与句柄管理 */
 API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtCreateEvent, (
     PHANDLE            EventHandle,
@@ -177,21 +192,6 @@ API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtQuerySystemInformation, (
     PVOID  SystemInformation,
     ULONG  SystemInformationLength,
     PULONG ReturnLength
-))
-
-/* 动态模块加载与导出解析 */
-API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, LdrLoadDll, (
-    PWSTR           PathToFile,
-    PULONG          DllCharacteristics,
-    PUNICODE_STRING DllName,
-    PVOID*          DllHandle
-))
-
-API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, LdrGetProcedureAddress, (
-    PVOID        DllHandle,
-    PANSI_STRING ProcedureName,
-    ULONG        ProcedureNumber,
-    PVOID*       ProcedureAddress
 ))
 
 /* NT 计时器与上下文捕获 */

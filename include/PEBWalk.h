@@ -2,13 +2,39 @@
 
 #include "WinTypes.h"
 
-/* ==================== PE 节区信息结构 ==================== */
+/* ==================== PE 节区与导出表信息结构 ==================== */
 
 /** @brief PE 映像节区起始地址与大小 */
 typedef struct _SectionInfo {
     PBYTE addr; /* 节区在内存中的虚拟地址 */
     DWORD size; /* 节区大小（VirtualSize） */
 } SectionInfo;
+
+/** @brief 经过边界校验的 PE32+ 导出目录（EAT）视图 */
+typedef struct _EAT_INFO {
+    PBYTE  Base;
+    DWORD  ImageSize;
+    DWORD  EatRva;
+    DWORD  EatSize;
+    DWORD  OrdinalBase;
+    DWORD  NumberOfFunctions;
+    DWORD  NumberOfNames;
+    PDWORD AddressOfFunctions;
+    PDWORD AddressOfNames;
+    PWORD  AddressOfNameOrdinals;
+} EAT_INFO;
+
+/* ==================== 统一 PE / EAT 解析辅助接口 ==================== */
+
+/**
+ * @brief 校验 PE32+ 头并返回 NT 头指针与映像总大小
+ */
+bool GetPeNtHeaders64(PVOID img, PIMAGE_NT_HEADERS64* outNt, DWORD* outImageSize);
+
+/**
+ * @brief 校验并提取模块的 PE32+ 导出目录（EAT）信息
+ */
+bool GetEatInfo(HMODULE dll, EAT_INFO* eat);
 
 /* ==================== PEB 遍历与导出解析接口 ==================== */
 
@@ -39,7 +65,7 @@ HMODULE GetDLLBaseAddrByHash(DWORD64 hash);
  * @brief 按导出函数名称解析模块中的函数地址（支持导出转发与 API Set）
  *
  * @param[in]  dll       目标模块基址
- * @param[in]  funcname  导出函数名称（忽略大小写）
+ * @param[in]  funcname  导出函数名称（区分大小写，与 Windows GetProcAddress 及 Hash() 一致）
  *
  * @return PVOID  成功返回函数地址，失败返回 NULL
  */

@@ -163,13 +163,15 @@ typedef struct _OBJECT_ATTRIBUTES {
     PVOID           SecurityQualityOfService;
 } OBJECT_ATTRIBUTES, *POBJECT_ATTRIBUTES;
 
-/* 128 位浮点/向量寄存器结构 (用于保存 XMM 寄存器) */
-#pragma pack(push, 16)
-typedef struct _M128A {
+/* 128 位浮点/向量寄存器结构 (用于保存 XMM 寄存器，必须 16 字节对齐) */
+#ifdef _MSC_VER
+typedef struct __declspec(align(16)) _M128A {
+#else
+typedef struct __attribute__((aligned(16))) _M128A {
+#endif
     ULONGLONG Low;
     LONGLONG  High;
 } M128A, *PM128A;
-#pragma pack(pop)
 
 /* 扩展保存区域结构 (XSAVE / FXSAVE 兼容格式) */
 typedef struct _XMM_SAVE_AREA32 {
@@ -298,8 +300,159 @@ typedef VOID (NTAPI* PKNORMAL_ROUTINE)(
     PVOID SystemArgument2
 );
 
+/* ==================== PE32+ / PEB / LDR 最小ABI定义 ==================== */
+#define IMAGE_DOS_SIGNATURE            0x5A4DU
+#define IMAGE_NT_SIGNATURE             0x00004550U
+#define IMAGE_NT_OPTIONAL_HDR64_MAGIC  0x020BU
+#define IMAGE_DIRECTORY_ENTRY_EXPORT   0U
+#define IMAGE_DIRECTORY_ENTRY_EXCEPTION 3U
+#define IMAGE_SIZEOF_SHORT_NAME        8U
+
+typedef struct _LIST_ENTRY {
+    struct _LIST_ENTRY* Flink;
+    struct _LIST_ENTRY* Blink;
+} LIST_ENTRY, *PLIST_ENTRY;
+
+typedef struct _IMAGE_DOS_HEADER {
+    WORD  e_magic;
+    BYTE  e_pad[58];
+    DWORD e_lfanew;
+} IMAGE_DOS_HEADER, *PIMAGE_DOS_HEADER;
+
+typedef struct _IMAGE_FILE_HEADER {
+    WORD  Machine;
+    WORD  NumberOfSections;
+    DWORD TimeDateStamp;
+    DWORD PointerToSymbolTable;
+    DWORD NumberOfSymbols;
+    WORD  SizeOfOptionalHeader;
+    WORD  Characteristics;
+} IMAGE_FILE_HEADER, *PIMAGE_FILE_HEADER;
+
+typedef struct _IMAGE_DATA_DIRECTORY {
+    DWORD VirtualAddress;
+    DWORD Size;
+} IMAGE_DATA_DIRECTORY, *PIMAGE_DATA_DIRECTORY;
+
+typedef struct _IMAGE_OPTIONAL_HEADER64 {
+    WORD                 Magic;
+    BYTE                 MajorLinkerVersion;
+    BYTE                 MinorLinkerVersion;
+    DWORD                SizeOfCode;
+    DWORD                SizeOfInitializedData;
+    DWORD                SizeOfUninitializedData;
+    DWORD                AddressOfEntryPoint;
+    DWORD                BaseOfCode;
+    ULONGLONG            ImageBase;
+    DWORD                SectionAlignment;
+    DWORD                FileAlignment;
+    WORD                 MajorOperatingSystemVersion;
+    WORD                 MinorOperatingSystemVersion;
+    WORD                 MajorImageVersion;
+    WORD                 MinorImageVersion;
+    WORD                 MajorSubsystemVersion;
+    WORD                 MinorSubsystemVersion;
+    DWORD                Win32VersionValue;
+    DWORD                SizeOfImage;
+    DWORD                SizeOfHeaders;
+    DWORD                CheckSum;
+    WORD                 Subsystem;
+    WORD                 DllCharacteristics;
+    ULONGLONG            SizeOfStackReserve;
+    ULONGLONG            SizeOfStackCommit;
+    ULONGLONG            SizeOfHeapReserve;
+    ULONGLONG            SizeOfHeapCommit;
+    DWORD                LoaderFlags;
+    DWORD                NumberOfRvaAndSizes;
+    IMAGE_DATA_DIRECTORY DataDirectory[16];
+} IMAGE_OPTIONAL_HEADER64, *PIMAGE_OPTIONAL_HEADER64;
+
+typedef struct _IMAGE_NT_HEADERS64 {
+    DWORD                   Signature;
+    IMAGE_FILE_HEADER       FileHeader;
+    IMAGE_OPTIONAL_HEADER64 OptionalHeader;
+} IMAGE_NT_HEADERS64, *PIMAGE_NT_HEADERS64;
+
+typedef struct _IMAGE_SECTION_HEADER {
+    BYTE  Name[IMAGE_SIZEOF_SHORT_NAME];
+    union {
+        DWORD PhysicalAddress;
+        DWORD VirtualSize;
+    } Misc;
+    DWORD VirtualAddress;
+    DWORD SizeOfRawData;
+    DWORD PointerToRawData;
+    DWORD PointerToRelocations;
+    DWORD PointerToLinenumbers;
+    WORD  NumberOfRelocations;
+    WORD  NumberOfLinenumbers;
+    DWORD Characteristics;
+} IMAGE_SECTION_HEADER, *PIMAGE_SECTION_HEADER;
+
+typedef struct _IMAGE_EXPORT_DIRECTORY {
+    DWORD Characteristics;
+    DWORD TimeDateStamp;
+    WORD  MajorVersion;
+    WORD  MinorVersion;
+    DWORD Name;
+    DWORD Base;
+    DWORD NumberOfFunctions;
+    DWORD NumberOfNames;
+    DWORD AddressOfFunctions;
+    DWORD AddressOfNames;
+    DWORD AddressOfNameOrdinals;
+} IMAGE_EXPORT_DIRECTORY, *PIMAGE_EXPORT_DIRECTORY;
+
+typedef struct _PEB_LDR_DATA {
+    ULONG      Length;
+    BOOLEAN    Initialized;
+    BYTE       Reserved0[3];
+    HANDLE     SsHandle;
+    LIST_ENTRY InLoadOrderModuleList;
+    LIST_ENTRY InMemoryOrderModuleList;
+    LIST_ENTRY InInitializationOrderModuleList;
+} PEB_LDR_DATA, *PPEB_LDR_DATA;
+
+typedef struct _LDR_DATA_TABLE_ENTRY {
+    LIST_ENTRY     InLoadOrderLinks;
+    LIST_ENTRY     InMemoryOrderLinks;
+    LIST_ENTRY     InInitializationOrderLinks;
+    PVOID          DllBase;
+    PVOID          EntryPoint;
+    ULONG          SizeOfImage;
+    UNICODE_STRING FullDllName;
+    UNICODE_STRING BaseDllName;
+} LDR_DATA_TABLE_ENTRY, *PLDR_DATA_TABLE_ENTRY;
+
+typedef struct _PEB {
+    BOOLEAN       InheritedAddressSpace;
+    BOOLEAN       ReadImageFileExecOptions;
+    BOOLEAN       BeingDebugged;
+    BOOLEAN       BitField;
+    BYTE          Padding0[4];
+    HANDLE        Mutant;
+    PVOID         ImageBaseAddress;
+    PPEB_LDR_DATA Ldr;
+} PEB, *PPEB;
+
+/* 关键 Win64 ABI 布局静态断言 */
+_Static_assert(_Alignof(M128A) == 16, "M128A must be 16-byte aligned");
+_Static_assert(_Alignof(CONTEXT) == 16, "CONTEXT must be 16-byte aligned");
+_Static_assert(sizeof(CONTEXT) == 1232, "CONTEXT size mismatch for x64 Windows");
+_Static_assert(offsetof(IMAGE_DOS_HEADER, e_lfanew) == 0x3C, "IMAGE_DOS_HEADER.e_lfanew offset mismatch");
+_Static_assert(sizeof(IMAGE_FILE_HEADER) == 0x14, "IMAGE_FILE_HEADER size mismatch");
+_Static_assert(offsetof(IMAGE_OPTIONAL_HEADER64, SizeOfImage) == 0x38, "SizeOfImage offset mismatch");
+_Static_assert(offsetof(IMAGE_OPTIONAL_HEADER64, DataDirectory) == 0x70, "DataDirectory offset mismatch");
+_Static_assert(offsetof(IMAGE_NT_HEADERS64, OptionalHeader) == 0x18, "OptionalHeader offset mismatch");
+_Static_assert(sizeof(IMAGE_SECTION_HEADER) == 0x28, "IMAGE_SECTION_HEADER size mismatch");
+_Static_assert(sizeof(IMAGE_EXPORT_DIRECTORY) == 0x28, "IMAGE_EXPORT_DIRECTORY size mismatch");
+_Static_assert(offsetof(PEB, ImageBaseAddress) == 0x10, "PEB.ImageBaseAddress offset mismatch");
+_Static_assert(offsetof(PEB, Ldr) == 0x18, "PEB.Ldr offset mismatch");
+_Static_assert(offsetof(PEB_LDR_DATA, InLoadOrderModuleList) == 0x10, "InLoadOrderModuleList offset mismatch");
+_Static_assert(offsetof(LDR_DATA_TABLE_ENTRY, DllBase) == 0x30, "LDR_DATA_TABLE_ENTRY.DllBase offset mismatch");
+_Static_assert(offsetof(LDR_DATA_TABLE_ENTRY, BaseDllName) == 0x58, "LDR_DATA_TABLE_ENTRY.BaseDllName offset mismatch");
+
 /* ==================== PE 异常目录与 x64 栈展开结构 ==================== */
-#define IMAGE_DIRECTORY_ENTRY_EXCEPTION 3
 
 #define UWOP_PUSH_NONVOL     0
 #define UWOP_ALLOC_LARGE     1

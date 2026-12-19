@@ -209,6 +209,14 @@ bool ApiInit(VOID) {
 
     for (API_MODULE_ID mod = 0; mod < MOD_COUNT; mod++) {
         if (!ResolveModuleApis(mod)) {
+            /* 失败时清理已部分写入的全局状态，避免调用方误用半初始化表 */
+            volatile BYTE* apiBytes = (volatile BYTE*)&API;
+            for (SIZE_T i = 0; i < sizeof(API); i++) {
+                apiBytes[i] = 0;
+            }
+            for (API_MODULE_ID m = 0; m < MOD_COUNT; m++) {
+                g_Modules[m] = NULL;
+            }
             return false;
         }
     }

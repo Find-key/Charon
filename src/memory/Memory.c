@@ -61,8 +61,13 @@ VOID MemCopy(PVOID taddr, LPCVOID oaddr, SIZE_T size) {
  * @return bool  释放成功返回 true，否则返回 false
  */
 bool MemFree(PVOID* addr) {
+    if (!addr || !*addr) {
+        return false;
+    }
+
     SIZE_T Size = 0;
     if (NT_SUCCESS(CHARON_NT(NtFreeVirtualMemory)(NtCurrentProcess(), addr, &Size, MEM_RELEASE))) {
+        *addr = NULL;
         return true;
     }
 
@@ -117,11 +122,12 @@ static PBYTE find_m2(PBYTE hay, SIZE_T n, BYTE a, BYTE b) {
 }
 
 /* ==================== Gadget 搜索路径：m ∈ [3,8] 全同模式 ==================== */
-/* 每 16 字节做 m-1 次移位 and，一次处理 16 个候选，比逐候选快得多 */
+/* 每次按 (17 - m) 步进，确保跨 16 字节块边界的连续模式不会被漏检 */
 static PBYTE find_uniform(PBYTE hay, SIZE_T n, BYTE c, DWORD m) {
-    SIZE_T i = 0;
+    SIZE_T  i = 0;
+    SIZE_T  step = 17U - m;
     __m128i needle = _mm_set1_epi8((CHAR)c);
-    for (; i + 16 <= n; i += 16) {
+    for (; i + 16 <= n; i += step) {
         __m128i v = _mm_loadu_si128((const __m128i*)(hay + i));
         UINT eq = (UINT)_mm_movemask_epi8(_mm_cmpeq_epi8(v, needle));
         UINT run = eq;
