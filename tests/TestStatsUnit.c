@@ -35,31 +35,31 @@ static bool Assert(bool cond, PCSTR msg) {
 static bool TestThreeStateStubs(VOID) {
     bool ok = true;
 
-    TEST_STATS sSkip = { 0 };
+    TEST_STATS sSkip = { .Quiet = true };
     RunFakeCheck(&sSkip, FAKE_NO_RESULT, "stub-no-result");
     ok &= Assert(sSkip.Passed == 0 && sSkip.Failed == 0 && sSkip.Skipped == 1,
         "FAKE_NO_RESULT increments only Skipped once");
 
-    TEST_STATS sFail = { 0 };
+    TEST_STATS sFail = { .Quiet = true };
     RunFakeCheck(&sFail, FAKE_FAIL, "stub-fail");
     ok &= Assert(sFail.Passed == 0 && sFail.Failed == 1 && sFail.Skipped == 0,
         "FAKE_FAIL increments only Failed once");
     ok &= Assert(sFail.FailedNameCount == 1 && strcmp(sFail.FailedNames[0], "stub-fail") == 0,
         "FAKE_FAIL records failed check name");
 
-    TEST_STATS sPass = { 0 };
+    TEST_STATS sPass = { .Quiet = true };
     RunFakeCheck(&sPass, FAKE_PASS, "stub-pass");
     ok &= Assert(sPass.Passed == 1 && sPass.Failed == 0 && sPass.Skipped == 0,
         "FAKE_PASS increments only Passed once");
 
-    TEST_STATS sAll = { 0 };
+    TEST_STATS sAll = { .Quiet = true };
     RunFakeCheck(&sAll, FAKE_NO_RESULT, "combined-skip");
     RunFakeCheck(&sAll, FAKE_FAIL, "combined-fail");
     RunFakeCheck(&sAll, FAKE_PASS, "combined-pass");
     ok &= Assert(sAll.Passed == 1 && sAll.Failed == 1 && sAll.Skipped == 1,
         "Combined three-state run counts each case exactly once");
 
-    TEST_STATS sInvalid = { 0 };
+    TEST_STATS sInvalid = { .Quiet = true };
     TestRecordResult(&sInvalid, (TEST_RESULT)99, "invalid-status", NULL);
     ok &= Assert(sInvalid.Passed == 0 && sInvalid.Failed == 0 && sInvalid.Skipped == 1,
         "Unknown TEST_RESULT never increments Passed");
@@ -99,7 +99,7 @@ static bool TestSummaryMatrix(VOID) {
     ok &= Assert(strstr(buf, "PASSED") == NULL, "(0,0,3) must not print PASSED");
 
     /* Case 4: (2, 1, 1) -> failed with count, failed name, exit 1 */
-    TEST_STATS s4 = { 0 };
+    TEST_STATS s4 = { .Quiet = true };
     TestRecord(&s4, true, "ok-1");
     TestRecord(&s4, true, "ok-2");
     TestRecord(&s4, false, "StubCaseFail");
@@ -119,7 +119,7 @@ static bool TestSummaryMatrix(VOID) {
     ok &= Assert(strstr(buf, "PASSED") == NULL, "(0,0,0) must not print PASSED");
 
     /* Case 6: Failed name list overflow */
-    TEST_STATS s6 = { 0 };
+    TEST_STATS s6 = { .Quiet = true };
     for (DWORD i = 0; i < TEST_MAX_FAILED_NAMES + 1; i++) {
         TestRecord(&s6, false, "overflow-fail");
     }

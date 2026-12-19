@@ -29,6 +29,7 @@ typedef struct _TEST_STATS {
     PCSTR FailedNames[TEST_MAX_FAILED_NAMES];
     DWORD FailedNameCount;
     DWORD FailedNameOverflow;
+    bool  Quiet; /* 为 true 时仅记录统计与失败名，不逐条打印 */
 } TEST_STATS;
 
 /* ==================== 统计记录与汇总接口 ==================== */

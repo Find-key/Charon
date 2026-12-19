@@ -39,7 +39,9 @@ VOID TestRecordResult(TEST_STATS* stats, TEST_RESULT result, PCSTR name, PCSTR r
     switch (result) {
     case TEST_RESULT_PASS:
         stats->Passed++;
-        printf("[PASS] %s\n", label);
+        if (!stats->Quiet) {
+            printf("[PASS] %s\n", label);
+        }
         break;
     case TEST_RESULT_FAIL:
         stats->Failed++;
@@ -48,20 +50,26 @@ VOID TestRecordResult(TEST_STATS* stats, TEST_RESULT result, PCSTR name, PCSTR r
         } else {
             stats->FailedNameOverflow++;
         }
-        printf("[FAIL] %s\n", label);
+        if (!stats->Quiet) {
+            printf("[FAIL] %s\n", label);
+        }
         break;
     case TEST_RESULT_SKIP:
         stats->Skipped++;
-        if (reason && reason[0] != '\0') {
-            printf("[SKIP] %s (%s)\n", label, reason);
-        } else {
-            printf("[SKIP] %s\n", label);
+        if (!stats->Quiet) {
+            if (reason && reason[0] != '\0') {
+                printf("[SKIP] %s (%s)\n", label, reason);
+            } else {
+                printf("[SKIP] %s\n", label);
+            }
         }
         break;
     default:
         /* 未知状态不计为通过，按跳过计入并保留原因 */
         stats->Skipped++;
-        printf("[SKIP] %s (invalid test result status)\n", label);
+        if (!stats->Quiet) {
+            printf("[SKIP] %s (invalid test result status)\n", label);
+        }
         break;
     }
 }
