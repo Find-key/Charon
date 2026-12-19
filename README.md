@@ -10,9 +10,15 @@ Charon 是一个面向 **Windows x86_64** 平台的模块化底层加载与系�
 
 ## 架构设计
 
-### 1. 零 `<windows.h>` ABI 隔离
-- 不直接引入标准 `<windows.h>`，由 [include/WinTypes.h](include/WinTypes.h) 自主定义 x64 LLP64 基础类型、PE/PEB/TEB/`CONTEXT`/`UNWIND_INFO` 结构体及访问/内存常量。
-- 避免 MinGW 头文件宏污染与隐式 IAT（Import Address Table）导入，保持核心模块对 CRT 与系统导入表的最小依赖。
+### 1. 零 `<windows.h>` ABI 隔离与依赖说明
+- 不直接引入标准 `<windows.h>`，由 [include/WinTypes.h](include/WinTypes.h) 自主定义 x64 LLP64 基础类型、PE/PEB/TEB/`CONTEXT`/`UNWIND_INFO` 结构体及访问/内存常量，避免 MinGW 头文件宏污染与头文件级隐式导入声明。
+- **自行实现的基础函数**（不调用 C 标准库函数）：`MemCopy`（[src/memory/Memory.c](src/memory/Memory.c)，基于 `__movsb`）、`CmpStrsIgnCase` / `CmpStrAndUniIgnCase` / `Hash*`（[src/core/NativeUtils.c](src/core/NativeUtils.c)）及 PE/PEB/EAT 遍历解析（[src/core/PEBWalk.c](src/core/PEBWalk.c)）。
+- **源码引入与最终链接依赖对照**（按 [build.zig](build.zig) 构建目标区分）：
+
+| 构建目标 | 源码包含的标准/编译器头文件 | 最终链接库配置（`build.zig`） | 说明 |
+| :--- | :--- | :--- | :--- |
+| **`Charon`** | [include/WinTypes.h](include/WinTypes.h)：`<intrin.h>`、`<stdbool.h>`、`<stddef.h>`、`<stdint.h>`；[src/Test.c](src/Test.c)：`<stdio.h>`；[src/TestStats.c](src/TestStats.c)：`<stdarg.h>`、`<stdio.h>` | `.link_libc = true` | 所有运行源码与自测入口编译进同一可执行文件，整个目标均链接 libc；当前没有独立的无 libc 目标或产物依赖报告 |
+| **`CharonTestStats`** | [include/WinTypes.h](include/WinTypes.h)、[src/TestStats.c](src/TestStats.c)、[tests/TestStatsUnit.c](tests/TestStatsUnit.c)（`<stdio.h>`、`<string.h>`） | `.link_libc = true` | 仅校验三态统计与汇总逻辑的纯 C 单元测试目标，不链接注入、休眠或系统调用模块 |
 
 ### 2. X-Macro 单一数据源驱动
 - **动态 API 表（[include/ApiTable.def](include/ApiTable.def)）**：统一声明模块归属、返回值、调用约定与参数列表，在 [include/WinApi.h](include/WinApi.h) 中自动展开 `pfn*` 函数指针类型与 `WIN_API` 全局表结构，并在 [src/core/ApiResolve.c](src/core/ApiResolve.c) 中同步展开哈希或明文解析表。
@@ -39,7 +45,7 @@ main() [src/main.c]
 
 | 模块 | 路径 | 职责说明 |
 | :--- | :--- | :--- |
-| **Core** | `src/core/` | PEB 遍历、节区与导出表（EAT/序号/API Set 转发）解析、动态 API 绑定、无 CRT 字符串与哈希原语 |
+| **Core** | `src/core/` | PEB 遍历、节区与导出表（EAT/序号/API Set 转发）解析、动态 API 绑定、自实现字符串与哈希原语 |
 | **Syscalls** | `src/syscalls/` | `CHARON_NT(Name)` 双模式分发、三级 SSN 解析链（`MatchSSN` 直接匹配 -> `CalculateSSN` 邻近存根推算 -> `SortSSN` `Zw*` 导出 RVA 排序推算）、共享 `syscall; ret` 尾调用汇编存根 |
 | **Memory** | `src/memory/` | 虚拟内存分配/保护/释放/拷贝封装，以及基于 SSE2 加速的 1–8 字节 Gadget 模式搜索（`FindGadget`） |
 | **Evasion** | `src/evasion/` | 基于 `SLEEP_OBF_METHOD` 解耦支持 **Ekko**（TimerQueue + `RtlCaptureContext`）与 **Foliage**（挂起线程 + APC 链 + Moonwalk 合成栈帧）两种加密休眠策略；基于 `.pdata` 合法帧的 4 层合成栈帧跳板（`ShadowCall`） |
@@ -61,17 +67,31 @@ Charon/
 │   ├── WinApi.h                 # 动态 API 类型与结构体展开
 │   ├── Common.h                 # 公共宏与基础头文件聚合
 │   ├── Globals.h                # 全局上下文与模块指针声明
-│   ├── generated/               # 构建期自动生成目录（已加入 .gitignore）
+│   ├── generated/               # 构建期自动生成目录（已加入 .gitignore，禁止手工修改）
+│   ├── TestStats.h              # 测试三态结果、统计与汇总接口
 │   └── *.h                      # 各子模块接口头文件
-└── src/
-    ├── main.c                   # 程序入口与初始化编排
-    ├── Test.c                   # 分域自测套件
-    ├── core/                    # PEBWalk / ApiResolve / NativeUtils / Globals
-    ├── syscalls/                # Syscalls.c / SyscallsAsm.S
-    ├── memory/                  # Memory.c
-    ├── evasion/                 # SleepObf.c / StackSpoof.c / StackSpoof.S
-    └── inject/                  # Inject.c
+├── src/
+│   ├── main.c                   # 程序入口与初始化编排
+│   ├── Test.c                   # 默认本进程无害自测套件（不含演示载荷与跨进程操作）
+│   ├── TestStats.c              # 测试三态统计与汇总实现
+│   ├── core/                    # PEBWalk / ApiResolve / NativeUtils / Globals
+│   ├── syscalls/                # Syscalls.c / SyscallsAsm.S
+│   ├── memory/                  # Memory.c
+│   ├── evasion/                 # SleepObf.c / StackSpoof.c / StackSpoof.S
+│   └── inject/                  # Inject.c
+└── tests/
+    └── TestStatsUnit.c          # 三态记录与汇总输出单元测试（zig build test-stats）
 ```
+
+### 生成文件与手写文件清单
+
+| 文件 / 目录 | 类型 | 来源定义 | 是否允许手工修改 | Git 管理 |
+| :--- | :--- | :--- | :--- | :--- |
+| `include/generated/BuildConfig.h` | 构建生成 | [charon.zon](charon.zon) + `-Dconfig` / `-Dpreset` / `-Dinvoke` / `-Dhash` / `-Dseed`（由 [build.zig](build.zig) 写入） | 否（请修改 `.zon` 或 `-D` 参数） | 已忽略 |
+| `include/generated/ApiHashes.h` | 构建生成 | [include/ApiTable.def](include/ApiTable.def)、[include/SyscallTable.def](include/SyscallTable.def)、[charon.zon](charon.zon)（含 `-D` 覆盖）及 [build.zig](build.zig) 内置模块/符号清单 | 否（请修改源清单或 `build.zig`） | 已忽略 |
+| `compile_flags.txt` | 构建生成 | [build.zig](build.zig) + 本机 Zig 工具链路径 | 否（供 `clangd` 使用，每次构建重写） | 已忽略 |
+| `.clangd`、`.zed/` | 个人编辑器配置 | 开发者本地环境 | 按个人需要维护 | 已忽略（不随项目提交） |
+| `include/ApiTable.def`、`include/SyscallTable.def`、`charon.zon`、`include/*.h`、`src/**`、`tests/**` | 手写源码 | 开发者维护 | 是 | 纳入版本控制 |
 
 ---
 
@@ -90,8 +110,11 @@ zig build
 # ReleaseFast 优化构建
 zig build -Doptimize=ReleaseFast
 
-# 构建并运行常规自测（默认读取 charon.zon，跳过跨进程注入测试）
+# 构建并运行默认本进程自测（不含硬编码演示载荷与跨进程操作）
 zig build run
+
+# 运行独立的纯 C 测试统计与汇总单元测试（无需目标进程或系统调用）
+zig build test-stats
 ```
 
 ### 编译期选项覆盖
@@ -118,31 +141,25 @@ zig build run -Dhash=splitmix64 -Dseed=0x1337CAFEBABE0001
 
 ## 自测与验证
 
-执行 `zig build run` 将运行 [src/Test.c](src/Test.c) 中的分域自测，依次验证：
-1. **ApiResolve**：核心模块基址（`ntdll`、`kernel32`、`advapi32`）、主映像 `.text` 节区及 `WIN_API` 全表解析。
-2. **PEBWalk**：编译期/运行期哈希一致性、常规导出、跨模块/API Set 导出转发及负向边界防御。
-3. **Memory & Gadget**：虚拟内存封装生命周期及 `InitSpoofConfig` 合法帧池初始化。
-4. **Syscalls**：`SyscallAddress` 定位、全表 SSN 绑定一致性与 `CHARON_NT` 实际调用校验。
-5. **SleepObf & ShadowCall**：`ShadowCall` 跳板下 `SLEEP_OBF_EKKO` 与 `SLEEP_OBF_FOLIAGE` 连续休眠周期及非法策略边界验证。
-6. **Inject**：负向参数边界校验；跨进程与 EarlyBird 实验用例默认标记 `[SKIP]`，可在受控实验环境中通过环境变量显式开启：
+执行 `zig build run` 将运行 [src/Test.c](src/Test.c) 中的默认本进程自测，默认产物**不包含**硬编码演示载荷，也不读取任何环境变量触发跨进程操作：
+1. **ApiResolve**（必跑）：核心模块基址（`ntdll`、`kernel32`、`advapi32`）、主映像 `.text` 节区及 `WIN_API` 全表解析。
+2. **PEBWalk**（必跑）：编译期/运行期哈希一致性、常规导出、跨模块/API Set 导出转发及负向边界防御。
+3. **Memory & StackSpoof**（必跑；其中 12 参栈转发用例在 `GadFrameSize < 0x68` 时记为 `[SKIP]`）：虚拟内存封装生命周期、`InitSpoofConfig` 合法帧池初始化、多参调用与 `RtlCaptureStackBackTrace` 回溯比对。
+4. **Syscalls**（必跑；`-Dinvoke=api` 时跳过间接系统调用表与跳板用例）：`SyscallAddress` 定位、全表 SSN 绑定一致性、Hook 特征拒绝与本进程 `CHARON_NT` 实际调用校验。
+5. **SleepObf**（暂跳过 `[SKIP]`）：当前 `SleepObf` 返回 `VOID` 且无独立可观测完成/加解密状态，默认自测不执行其休眠周期，也不记录无条件通过。
+6. **Inject 边界**（必跑）：仅验证 `RemoteThreadInject`、`ApcInject`、`EarlyBirdApcInject` 的负向参数边界。
 
-```powershell
-# 远程线程注入（或配合 CHARON_INJECT_MODE=apc 切换为 ApcInject）
-$env:CHARON_INJECT_PID = "<目标实验进程PID>"
-$env:CHARON_INJECT_MODE = "apc"
-zig build run
-Remove-Item Env:CHARON_INJECT_PID, Env:CHARON_INJECT_MODE
+**退出码与汇总语义**（由 [src/TestStats.c](src/TestStats.c) 统一判定）：
+- `0`：`PASSED`（全部通过，无跳过）或 `PARTIAL`（已执行项全部通过，同时显式列明跳过数量）。
+- `1`：`FAILED`（存在失败项，汇总末尾打印失败总数与失败用例名称）。
+- `2`：`NO_CHECKS_RUN`（未执行任何有效检查，如全部跳过或 0 项执行；绝不输出 `PASSED`）。
 
-# EarlyBird APC 实验
-$env:CHARON_EARLYBIRD_PATH = "C:\Windows\System32\notepad.exe"
-zig build run
-Remove-Item Env:CHARON_EARLYBIRD_PATH
-```
+执行 `zig build test-stats` 可独立运行 [tests/TestStatsUnit.c](tests/TestStatsUnit.c)，验证三态测试替身（无结果/明确失败/满足预期）和四类汇总矩阵。
 
 ---
 
 ## 扩展指南
 
-- **新增动态 API**：若需新结构体先补充至 [include/WinTypes.h](include/WinTypes.h)，再于 [include/ApiTable.def](include/ApiTable.def) 对应模块下添加 `API_ENTRY(...)`；若涉及新 DLL，同步更新 [include/WinApi.h](include/WinApi.h)（`API_MODULE_ID`）、[include/Globals.h](include/Globals.h) 与 [src/core/ApiResolve.c](src/core/ApiResolve.c)（`g_ModuleInfos`）。
+- **新增动态 API**：若需新结构体先补充至 [include/WinTypes.h](include/WinTypes.h)，再于 [include/ApiTable.def](include/ApiTable.def) 对应模块下添加 `API_ENTRY(...)`；若涉及新 DLL，同步更新 [include/WinApi.h](include/WinApi.h)（`API_MODULE_ID`）、[include/Globals.h](include/Globals.h)、[src/core/ApiResolve.c](src/core/ApiResolve.c)（`g_ModuleInfos`）与 [build.zig](build.zig)（`generateApiHashesHeader` 中的 `mods` 列表）。
 - **新增间接系统调用**：在 [include/SyscallTable.def](include/SyscallTable.def) 添加 `SYSCALL_ENTRY(...)`，调用侧统一通过 `CHARON_NT(Name)(...)` 访问；如需兼容 `-Dinvoke=api` 回退模式，同步在 `ApiTable.def` 登记对应 `MOD_NTDLL` 条目。
 - **新增源码模块**：在 `include/` 添加接口头文件，在 `src/<子目录>/` 实现后将其注册到 [build.zig](build.zig) 的 `addCSourceFiles` 或 `addAssemblyFile` 中。

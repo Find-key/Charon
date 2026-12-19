@@ -6,6 +6,10 @@ zig-out/
 compile_flags.txt
 compile_commands.json
 
+# 个人编辑器配置
+.clangd
+.zed/
+
 # 编译中间文件与目标程序
 *.obj
 *.o
