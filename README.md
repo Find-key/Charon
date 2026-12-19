@@ -2,7 +2,7 @@
 
 > **Platform**: Windows x86_64 · **Toolchain**: Zig (`x86_64-windows-gnu`) · **Language**: C + x64 Assembly
 
-Charon 是一个面向 **Windows x86_64** 平台的模块化底层加载与系统机制研究框架。项目采用纯 C 与 GNU 汇编（`.S`）实现，由 **Zig 构建系统**驱动编译期代码生成与策略配置，旨在为终端安全研究、NT 原语调用路径分析及内存/调用栈行为验证提供可复现、可裁剪的实验基座。
+Charon 是一个面向 **Windows x86_64** 平台的终端安全机制研究与实验项目。项目采用 C 与 GNU 汇编（`.S`）实现，由 **Zig 构建系统**驱动编译期代码生成与策略配置，将动态 API 解析、间接系统调用、睡眠混淆、调用栈伪造与经典注入原语整理在一个可编译、可配置的工程里，方便学习 Windows 用户态底层机制并复现相关实验。
 
 > **免责声明**：本项目仅用于安全机制研究、防御技术验证与教学实验，请勿用于任何未授权的系统测试或违规用途。
 
@@ -17,8 +17,8 @@ Charon 是一个面向 **Windows x86_64** 平台的模块化底层加载与系�
 
 | 构建目标 | 源码包含的标准/编译器头文件 | 最终链接库配置（`build.zig`） | 说明 |
 | :--- | :--- | :--- | :--- |
-| **`Charon`** | [include/WinTypes.h](include/WinTypes.h)：`<intrin.h>`、`<stdbool.h>`、`<stddef.h>`、`<stdint.h>`；[src/Test.c](src/Test.c)：`<stdio.h>`；[src/TestStats.c](src/TestStats.c)：`<stdarg.h>`、`<stdio.h>` | `.link_libc = true` | 所有运行源码与自测入口编译进同一可执行文件，整个目标均链接 libc；当前没有独立的无 libc 目标或产物依赖报告 |
-| **`CharonTestStats`** | [include/WinTypes.h](include/WinTypes.h)、[src/TestStats.c](src/TestStats.c)、[tests/TestStatsUnit.c](tests/TestStatsUnit.c)（`<stdio.h>`、`<string.h>`） | `.link_libc = true` | 仅校验三态统计与汇总逻辑的纯 C 单元测试目标，不链接注入、休眠或系统调用模块 |
+| **`Charon`** | [include/WinTypes.h](include/WinTypes.h)：`<intrin.h>`、`<stdbool.h>`、`<stddef.h>`、`<stdint.h>`；[src/Test.c](src/Test.c)：`<stdio.h>`；[src/TestStats.c](src/TestStats.c)：`<stdarg.h>`、`<stdio.h>` | `.link_libc = true` | 所有运行源码与自测入口编译进同一可执行文件，目标整体链接 libc |
+| **`CharonTestStats`** | [include/WinTypes.h](include/WinTypes.h)、[src/TestStats.c](src/TestStats.c)、[tests/TestStatsUnit.c](tests/TestStatsUnit.c)（`<stdio.h>`、`<string.h>`） | `.link_libc = true` | 校验三态统计与汇总逻辑的纯 C 单元测试目标，不链接注入、休眠或系统调用模块 |
 
 ### 2. X-Macro 单一数据源驱动
 - **动态 API 表（[include/ApiTable.def](include/ApiTable.def)）**：统一声明模块归属、返回值、调用约定与参数列表，在 [include/WinApi.h](include/WinApi.h) 中自动展开 `pfn*` 函数指针类型与 `WIN_API` 全局表结构，并在 [src/core/ApiResolve.c](src/core/ApiResolve.c) 中同步展开哈希或明文解析表。
@@ -152,9 +152,25 @@ zig build run -Dhash=splitmix64 -Dseed=0x1337CAFEBABE0001
 **退出码与汇总语义**（由 [src/TestStats.c](src/TestStats.c) 统一判定）：
 - `0`：`PASSED`（全部通过，无跳过）或 `PARTIAL`（已执行项全部通过，同时显式列明跳过数量）。
 - `1`：`FAILED`（存在失败项，汇总末尾打印失败总数与失败用例名称）。
-- `2`：`NO_CHECKS_RUN`（未执行任何有效检查，如全部跳过或 0 项执行；绝不输出 `PASSED`）。
+- `2`：`NO_CHECKS_RUN`（未执行任何有效检查，如全部跳过或 0 项执行）。
 
 执行 `zig build test-stats` 可独立运行 [tests/TestStatsUnit.c](tests/TestStatsUnit.c)，验证三态测试替身（无结果/明确失败/满足预期）和四类汇总矩阵。
+
+---
+
+## 适用范围与待完善项
+
+本项目适合用来阅读、调试和验证 Windows 用户态底层原语的实现细节，目前覆盖范围如下：
+
+- **DLL 加载方式**：通过 `ntdll!LdrLoadDll` 按需加载系统模块，不包含 PE 手动映射或反射式加载（如重定位、IAT 修复、TLS 回调、`RtlAddFunctionTable`）。
+- **实验边界**：聚焦单项原语实现与本进程自测，不包含针对特定安全产品的检测对照实验。
+
+以下问题已知且待后续完善：
+- **构建产物**：当前所有模块与自测编入同一可执行文件并链接 libc，后续可按需拆分独立的无 libc 核心库目标。
+- **导出名大小写语义**：[src/core/PEBWalk.c](src/core/PEBWalk.c) 的 `GetFuncAddrByName` 为忽略大小写匹配，与 Windows `GetProcAddress` 及仓库内区分大小写的 `Hash()`（[src/core/NativeUtils.c](src/core/NativeUtils.c)）不一致。
+- **睡眠混淆状态反馈**：[src/evasion/SleepObf.c](src/evasion/SleepObf.c) 中的 `SleepObf` 当前返回 `VOID`，暂无法在自测中独立判定执行结果，默认标记为 `[SKIP]`。
+- **异常路径与资源回收**：[src/inject/Inject.c](src/inject/Inject.c) 中的 `ApcInject`、`EarlyBirdApcInject` 及 [src/evasion/SleepObf.c](src/evasion/SleepObf.c) 中的 `SleepObfFoliage` 在部分失败分支上尚未补齐完整的清理与回滚。
+- **栈展开验证范围**：[src/evasion/StackSpoof.S](src/evasion/StackSpoof.S) 暂未提供 `.seh_*` 展开信息；目前自测覆盖常规路径下的 `RtlCaptureStackBackTrace` 回溯，异常展开与跨 Windows 版本行为尚未验证。
 
 ---
 
