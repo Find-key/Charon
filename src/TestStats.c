@@ -122,7 +122,7 @@ int TestFormatSummary(const TEST_STATS* stats, char* buf, SIZE_T bufSize) {
 
     if (!AppendFmt(buf, bufSize, &offset, &total,
             "Required suites: ApiResolve, PEBWalk, Memory & StackSpoof (12-arg skipped if GadFrameSize < 0x68), Syscalls (indirect checks required when invoke=syscall), Inject boundaries\n"
-            "Optional/skipped: SleepObf (no verifiable return status)\n")) {
+            "Optional/skipped: SleepObf Ekko/Foliage cycles (modifies own .text RW/RX)\n")) {
         return -1;
     }
 

@@ -5,6 +5,7 @@
 #include "Memory.h"
 #include "NativeUtils.h"
 #include "PEBWalk.h"
+#include "SleepObf.h"
 #include "StackSpoof.h"
 #include "Syscalls.h"
 #include "generated/BuildConfig.h"
@@ -99,6 +100,8 @@ static VOID TestPebWalk(TEST_STATS* stats) {
     TEST_CHECK(stats, apiSetAddr != NULL, "kernel32!AddDllDirectory ApiSet forwarder");
 
     TEST_CHECK(stats, GetFuncAddrByName(NULL, "NtReadFile") == NULL, "Boundary: NULL module returns NULL");
+    TEST_CHECK(stats, GetFuncAddrByName(pNtdll, "ntreadfile") == NULL,
+        "Boundary: GetFuncAddrByName is case-sensitive");
     TEST_CHECK(stats, GetFuncAddrByName(pNtdll, "CharonNonExistentExport") == NULL,
         "Boundary: missing export returns NULL");
     TEST_CHECK(stats, GetFuncAddrByOrdinal(pNtdll, 0) == NULL, "Boundary: ordinal 0 returns NULL");
@@ -130,6 +133,14 @@ static ULONG_PTR SpoofTestCaptureStack(PVOID* frames, DWORD maxFrames) {
     return (ULONG_PTR)API.RtlCaptureStackBackTrace(1, maxFrames, frames, NULL);
 }
 
+static ULONG_PTR g_RejectSideEffectCount = 0;
+
+/** @brief 用于确认 ShadowCall 参数校验失败时不会调用目标函数 */
+static ULONG_PTR SpoofTestRejectTarget(VOID) {
+    g_RejectSideEffectCount++;
+    return 0xDEADULL;
+}
+
 /** @brief 验证内存封装操作、调用栈欺骗 Gadget 定位与 ShadowCall 调度 */
 static VOID TestMemoryAndGadget(TEST_STATS* stats) {
     printf("=== Memory & StackSpoof ===\n");
@@ -150,8 +161,9 @@ static VOID TestMemoryAndGadget(TEST_STATS* stats) {
         }
         TEST_CHECK(stats, match, "MemCopy data integrity");
         TEST_CHECK(stats, MemChg(mem, 4096, PAGE_READWRITE), "MemChg(PAGE_READWRITE)");
-        TEST_CHECK(stats, MemFree(&mem), "MemFree releases memory");
+        TEST_CHECK(stats, MemFree(&mem) && mem == NULL, "MemFree releases memory and zeroes pointer");
     }
+    TEST_CHECK(stats, !MemFree(NULL) && !MemFree(&mem), "Boundary: MemFree rejects NULL and already-freed pointer");
 
     TEST_CHECK(stats, InitSpoofGadget() != NULL, "InitSpoofGadget locates jmp [rbx]");
     bool poolValid = g_SpoofConfig.Frame1PoolCount >= 1 &&
@@ -177,6 +189,11 @@ static VOID TestMemoryAndGadget(TEST_STATS* stats) {
 
     TEST_CHECK(stats, ShadowCall(NULL, NULL) == 0, "Boundary: ShadowCall(NULL, NULL) returns 0");
     TEST_CHECK(stats, ShadowCall((PVOID)SpoofTestNoArgs, NULL) == 0x12345678ULL, "ShadowCall 0-arg with NULL Parameter");
+    g_RejectSideEffectCount = 0;
+    Parameter p13 = { 13, { 0 } };
+    TEST_CHECK(stats,
+        ShadowCall((PVOID)SpoofTestRejectTarget, &p13) == 0 && g_RejectSideEffectCount == 0,
+        "Boundary: ShadowCall rejects >12 args without calling target");
 
     ULONG_PTR sixSum = 0;
     for (ULONG_PTR i = 1; i <= 4; i++) {
@@ -336,16 +353,16 @@ static VOID TestSyscalls(TEST_STATS* stats) {
     TEST_CHECK(stats, thrOk, "CHARON_NT 11-arg NtCreateThreadEx");
 }
 
-/** @brief 睡眠混淆用例（当前 SleepObf 返回 VOID 且无独立可观测完成状态，记录为跳过） */
+/** @brief 验证 SleepObf 负向边界（Ekko/Foliage 实跑周期仍记录为跳过） */
 static VOID TestSleepObf(TEST_STATS* stats) {
     printf("=== SleepObf ===\n");
 
+    TEST_CHECK(stats, !SleepObf(50, SLEEP_OBF_EKKO), "Boundary: SleepObf(time < 100) returns false");
+    TEST_CHECK(stats, !SleepObf(200, (SLEEP_OBF_METHOD)99), "Boundary: SleepObf(invalid method) returns false");
     TestSkip(stats, "ShadowCall(SleepObf, EKKO) 2 cycles",
-        "SleepObf returns VOID without verifiable completion/encryption state");
+        "modifies own .text RW/RX; skipped in default self-test");
     TestSkip(stats, "ShadowCall(SleepObf, FOLIAGE) 2 cycles",
-        "SleepObf returns VOID without verifiable completion/encryption state");
-    TestSkip(stats, "Boundary: ShadowCall(SleepObf, invalid method)",
-        "SleepObf returns VOID without observable status to verify no-op");
+        "modifies own .text RW/RX and uses private stack; skipped in default self-test");
 }
 
 /** @brief 验证注入接口在本进程内的负向参数边界（默认产物不含演示载荷与跨进程操作） */
