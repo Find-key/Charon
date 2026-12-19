@@ -32,6 +32,7 @@ pub fn build(b: *std.Build) void {
         .files = &.{
             "src/main.c",
             "src/Test.c",
+            "src/TestStats.c",
             "src/core/ApiResolve.c",
             "src/core/Globals.c",
             "src/core/NativeUtils.c",
@@ -118,6 +119,29 @@ pub fn build(b: *std.Build) void {
 
     const run_step = b.step("run", "Run Charon");
     run_step.dependOn(&run_cmd.step);
+
+    // 独立纯 C 统计与汇总单元测试目标（不链接注入/休眠/系统调用实现）
+    const unit_module = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    unit_module.addIncludePath(b.path("include"));
+    unit_module.addCSourceFiles(.{
+        .files = &.{
+            "src/TestStats.c",
+            "tests/TestStatsUnit.c",
+        },
+        .flags = c_flags,
+    });
+    const unit_exe = b.addExecutable(.{
+        .name = "CharonTestStats",
+        .root_module = unit_module,
+    });
+    unit_exe.subsystem = .console;
+    const unit_run = b.addRunArtifact(unit_exe);
+    const unit_step = b.step("test-stats", "Run test stats & summary unit checks");
+    unit_step.dependOn(&unit_run.step);
 }
 
 const BuildPreset = enum {
@@ -510,7 +534,7 @@ fn generateApiHashesHeader(b: *std.Build, algo: HashAlgo, seed: u64) []const u8 
         \\
         \\#include "WinTypes.h"
         \\
-        \\/* 自动生成自 include/ApiTable.def（由 build.zig 维护），请勿手工编辑 */
+        \\/* 自动生成自 include/ApiTable.def、include/SyscallTable.def、charon.zon（含 -D 覆盖）及 build.zig 内置模块/符号清单，请勿手工编辑 */
         \\
         \\/* ==================== 核心模块哈希与混淆名称 ==================== */
         \\
