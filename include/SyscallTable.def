@@ -142,3 +142,13 @@ SYSCALL_ENTRY(NTSTATUS, NTAPI, NtQuerySystemInformation, (
     ULONG  SystemInformationLength,
     PULONG ReturnLength
 ))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtTerminateProcess, (
+    HANDLE   ProcessHandle,
+    NTSTATUS ExitStatus
+))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtTerminateThread, (
+    HANDLE   ThreadHandle,
+    NTSTATUS ExitStatus
+))

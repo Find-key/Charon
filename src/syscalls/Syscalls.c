@@ -267,10 +267,13 @@ bool CalculateSSN(PVOID funcaddr, PWORD ssn) {
     return false;
 }
 
+#define CHARON_MAX_ZW_EXPORTS 2048U
+
 /**
  * @brief 通过对 ntdll 全部 Zw* 导出函数 RVA 升序排序推算目标存根的 SSN（NR）
  *
- * @details 不依赖存根内部字节序（对全量内联 Hook 免疫），排序后目标 RVA 的 0 起始下标即为 SSN。
+ * @details 使用栈缓冲避免依赖尚未初始化的 CHARON_NT(NtAllocateVirtualMemory)，
+ *          不依赖存根内部字节序；排序去重后目标 RVA 的 0 起始下标即为 SSN。
  *
  * @param[in]   funcaddr  ntdll 中 Nt/Zw 系统调用函数起始地址
  * @param[out]  ssn       接收推算系统调用号的输出指针
@@ -293,64 +296,49 @@ bool SortSSN(PVOID funcaddr, PWORD ssn) {
         return false;
     }
 
-    if (*(PWORD)base != 0x5A4D) {
-        return false;
-    }
-    PBYTE ntHeader = *(PDWORD)(base + 0x3C) + base;
-    if (*(PDWORD)ntHeader != 0x00004550) {
+    EAT_INFO eat = { 0 };
+    if (!GetEatInfo(pNtdll, &eat) || !eat.NumberOfNames || !eat.AddressOfNames || !eat.AddressOfNameOrdinals) {
         return false;
     }
 
-    DWORD eatRva  = *(PDWORD)(ntHeader + 0x88);
-    DWORD eatSize = *(PDWORD)(ntHeader + 0x8C);
-    if (!eatRva || !eatSize) {
-        return false;
-    }
-
-    PBYTE eatAddr           = base + eatRva;
-    DWORD numOfFunctions    = *(PDWORD)(eatAddr + 0x14);
-    DWORD numOfNames        = *(PDWORD)(eatAddr + 0x18);
-    DWORD funcsRva          = *(PDWORD)(eatAddr + 0x1C);
-    DWORD namesRva          = *(PDWORD)(eatAddr + 0x20);
-    DWORD ordinalsRva       = *(PDWORD)(eatAddr + 0x24);
-    if (!numOfNames || !funcsRva || !namesRva || !ordinalsRva) {
-        return false;
-    }
-
-    PDWORD addrOfFunctions    = (PDWORD)(base + funcsRva);
-    PDWORD addrOfNames        = (PDWORD)(base + namesRva);
-    PWORD  addrOfNameOrdinals = (PWORD)(base + ordinalsRva);
-
-    PDWORD zwRvas = (PDWORD)MemAlloc((SIZE_T)numOfNames * sizeof(DWORD));
-    if (!zwRvas) {
-        return false;
-    }
-
+    DWORD zwRvas[CHARON_MAX_ZW_EXPORTS];
     DWORD zwCount = 0;
-    for (DWORD i = 0; i < numOfNames; i++) {
-        PCSTR name = (PCSTR)(base + addrOfNames[i]);
+
+    for (DWORD i = 0; i < eat.NumberOfNames; i++) {
+        DWORD nameRva = eat.AddressOfNames[i];
+        if (nameRva >= eat.ImageSize || (SIZE_T)(eat.ImageSize - nameRva) < 3) {
+            continue;
+        }
+        PCSTR name = (PCSTR)(base + nameRva);
         if (name[0] != 'Z' || name[1] != 'w') {
             continue;
         }
 
-        WORD ord = addrOfNameOrdinals[i];
-        if (ord >= numOfFunctions) {
+        WORD ord = eat.AddressOfNameOrdinals[i];
+        if (ord >= eat.NumberOfFunctions) {
             continue;
         }
 
-        DWORD rva = addrOfFunctions[ord];
-        if (!rva || (rva >= eatRva && rva < eatRva + eatSize)) {
+        DWORD rva = eat.AddressOfFunctions[ord];
+        if (!rva || rva >= eat.ImageSize || (rva >= eat.EatRva && rva < eat.EatRva + eat.EatSize)) {
             continue;
         }
 
+        if (zwCount >= CHARON_MAX_ZW_EXPORTS) {
+            return false;
+        }
         zwRvas[zwCount++] = rva;
+    }
+
+    if (zwCount == 0) {
+        return false;
     }
 
     /* 希尔排序升序排列 Zw* 导出 RVA */
     for (DWORD gap = zwCount / 2; gap > 0; gap /= 2) {
         for (DWORD i = gap; i < zwCount; i++) {
             DWORD temp = zwRvas[i];
-            DWORD j    = i;
+            DWORD j = i;
             while (j >= gap && zwRvas[j - gap] > temp) {
                 zwRvas[j] = zwRvas[j - gap];
                 j -= gap;
@@ -368,18 +356,17 @@ bool SortSSN(PVOID funcaddr, PWORD ssn) {
     }
 
     DWORD targetRva = (DWORD)(target - base);
-    DWORD lo        = 0;
-    DWORD hi        = uniqueCount;
-    bool  found     = false;
+    DWORD lo = 0;
+    DWORD hi = uniqueCount;
 
     while (lo < hi) {
         DWORD mid = lo + (hi - lo) / 2;
         if (zwRvas[mid] == targetRva) {
             if (mid <= 0xFFFFU) {
-                *ssn  = (WORD)mid;
-                found = true;
+                *ssn = (WORD)mid;
+                return true;
             }
-            break;
+            return false;
         }
         if (zwRvas[mid] < targetRva) {
             lo = mid + 1;
@@ -388,6 +375,5 @@ bool SortSSN(PVOID funcaddr, PWORD ssn) {
         }
     }
 
-    MemFree((PVOID*)&zwRvas);
-    return found;
+    return false;
 }

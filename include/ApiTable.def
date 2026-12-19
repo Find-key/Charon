@@ -194,6 +194,16 @@ API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtQuerySystemInformation, (
     PULONG ReturnLength
 ))
 
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtTerminateProcess, (
+    HANDLE   ProcessHandle,
+    NTSTATUS ExitStatus
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtTerminateThread, (
+    HANDLE   ThreadHandle,
+    NTSTATUS ExitStatus
+))
+
 /* NT 计时器与上下文捕获 */
 API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, RtlCreateTimerQueue, (
     PHANDLE TimerQueueHandle
