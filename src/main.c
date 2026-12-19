@@ -2,7 +2,7 @@
 #include "StackSpoof.h"
 #include "Syscalls.h"
 #include "Test.h"
-#include "generated/BuildConfig.h"
+#include <generated/BuildConfig.h>
 
 /**
  * @brief 执行运行时全局初始化（动态 API 解析、系统调用地址定位与栈欺骗配置）

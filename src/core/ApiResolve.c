@@ -2,9 +2,9 @@
 #include "Globals.h"
 #include "Memory.h"
 #include "PEBWalk.h"
-#include "generated/BuildConfig.h"
+#include <generated/BuildConfig.h>
 #if CHARON_USE_HASH_API || CHARON_USE_HASH_MODULE || CHARON_OBFUSCATE_MODULE_NAMES
-#include "generated/ApiHashes.h"
+#include <generated/ApiHashes.h>
 #endif
 
 /* ==================== 模块与 API 描述表 ==================== */

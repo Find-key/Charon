@@ -11,14 +11,15 @@ Charon 是一个面向 **Windows x86_64** 平台的终端安全机制研究与�
 ## 架构设计
 
 ### 1. 零 `<windows.h>` ABI 隔离与依赖说明
-- 不直接引入标准 `<windows.h>`，由 [include/WinTypes.h](include/WinTypes.h) 自主定义 x64 LLP64 基础类型、PE/PEB/TEB/`CONTEXT`/`UNWIND_INFO` 结构体及访问/内存常量，避免 MinGW 头文件宏污染与头文件级隐式导入声明。
-- **自行实现的基础函数**（不调用 C 标准库函数）：`MemCopy`（[src/memory/Memory.c](src/memory/Memory.c)，基于 `__movsb`）、`CmpStrsIgnCase` / `CmpStrAndUniIgnCase` / `Hash*`（[src/core/NativeUtils.c](src/core/NativeUtils.c)）及 PE/PEB/EAT 遍历解析（[src/core/PEBWalk.c](src/core/PEBWalk.c)）。
+- 不直接引入标准 `<windows.h>`，由 [include/WinTypes.h](include/WinTypes.h) 自主定义 x64 LLP64 基础类型、最小 PE32+/PEB/LDR/`CONTEXT`/`UNWIND_INFO` 结构体及访问/内存常量（关键偏移与对齐通过 `_Static_assert` 校验），避免 MinGW 头文件宏污染与头文件级隐式导入声明。
+- **自行实现的基础函数**（不调用 C 标准库函数）：`MemCopy`（[src/memory/Memory.c](src/memory/Memory.c)，基于 `__movsb`）、`CmpStrs*` / `Hash*`（[src/core/NativeUtils.c](src/core/NativeUtils.c)）及统一的 PE/PEB/EAT 遍历解析（[src/core/PEBWalk.c](src/core/PEBWalk.c)）。
 - **源码引入与最终链接依赖对照**（按 [build.zig](build.zig) 构建目标区分）：
 
 | 构建目标 | 源码包含的标准/编译器头文件 | 最终链接库配置（`build.zig`） | 说明 |
 | :--- | :--- | :--- | :--- |
 | **`Charon`** | [include/WinTypes.h](include/WinTypes.h)：`<intrin.h>`、`<stdbool.h>`、`<stddef.h>`、`<stdint.h>`；[src/Test.c](src/Test.c)：`<stdio.h>`；[src/TestStats.c](src/TestStats.c)：`<stdarg.h>`、`<stdio.h>` | `.link_libc = true` | 所有运行源码与自测入口编译进同一可执行文件，目标整体链接 libc |
 | **`CharonTestStats`** | [include/WinTypes.h](include/WinTypes.h)、[src/TestStats.c](src/TestStats.c)、[tests/TestStatsUnit.c](tests/TestStatsUnit.c)（`<stdio.h>`、`<string.h>`） | `.link_libc = true` | 校验三态统计与汇总逻辑的纯 C 单元测试目标，不链接注入、休眠或系统调用模块 |
+| **`CharonTestCore`** | [include/WinTypes.h](include/WinTypes.h)、`Globals`/`NativeUtils`/`PEBWalk`/`Memory`/`StackSpoof`/`Syscalls`、[tests/TestCoreUnit.c](tests/TestCoreUnit.c) | `.link_libc = true` | 在合成 PE/UNWIND_INFO/Gadget 缓冲上校验核心解析、匹配与展开边界，无外部进程与真实系统调用 |
 
 ### 2. X-Macro 单一数据源驱动
 - **动态 API 表（[include/ApiTable.def](include/ApiTable.def)）**：统一声明模块归属、返回值、调用约定与参数列表，在 [include/WinApi.h](include/WinApi.h) 中自动展开 `pfn*` 函数指针类型与 `WIN_API` 全局表结构，并在 [src/core/ApiResolve.c](src/core/ApiResolve.c) 中同步展开哈希或明文解析表。
@@ -26,10 +27,10 @@ Charon 是一个面向 **Windows x86_64** 平台的终端安全机制研究与�
 
 ### 3. 编译期策略与哈希代码生成
 - 通过 [charon.zon](charon.zon) 管理构建预设（`.stealth` / `.debug`）、NT 调用路由（`.syscall` / `.api`）、哈希算法与细粒度模块覆盖（`.overrides`）。
-- 每次构建由 [build.zig](build.zig) 解析 `.zon` 与 `.def` 文件，自动生成：
-  - `include/generated/BuildConfig.h`：编译期开关、调用模式与哈希策略宏。
-  - `include/generated/ApiHashes.h`：导出符号哈希、节区哈希及 XOR 混淆后的模块宽字符串。
-  - `compile_flags.txt`：与本机 Zig 工具链路径同步的 `clangd` 编译标志。
+- 每次构建由 [build.zig](build.zig) 解析 `.zon` 与 `.def` 文件，在隔离的构建缓存目录中生成以下头文件（避免不同 `-D` 配置或并发构建互相覆盖；需要同步给 `clangd` / IDE 浏览时可执行 `zig build gen-headers`）：
+  - `generated/BuildConfig.h`：编译期开关、调用模式与哈希策略宏。
+  - `generated/ApiHashes.h`：导出符号哈希、节区哈希、动态 `CHARON_MAX_MOD_WLEN` 及 XOR 混淆后的模块宽字符串。
+- 同时写入 `compile_flags.txt`，记录与本机 Zig 工具链路径同步的 `clangd` 编译标志。
 - 支持 5 种 64 位哈希算法（`fnv1a`、`splitmix64`、`djb2`、`sdbm`、`ror13`）及自定义 64 位盐值（`seed`），构建脚本与运行时（[src/core/NativeUtils.c](src/core/NativeUtils.c)）共享完全一致的算法实现。
 
 ### 4. 核心子系统与初始化链路
@@ -80,15 +81,16 @@ Charon/
 │   ├── evasion/                 # SleepObf.c / StackSpoof.c / StackSpoof.S
 │   └── inject/                  # Inject.c
 └── tests/
-    └── TestStatsUnit.c          # 三态记录与汇总输出单元测试（zig build test-stats）
+    ├── TestStatsUnit.c          # 三态记录与汇总输出单元测试（zig build test-stats）
+    └── TestCoreUnit.c           # FindGadget / NativeUtils / PE / UNWIND_INFO / SortSSN 单元测试（zig build test-core）
 ```
 
 ### 生成文件与手写文件清单
 
 | 文件 / 目录 | 类型 | 来源定义 | 是否允许手工修改 | Git 管理 |
 | :--- | :--- | :--- | :--- | :--- |
-| `include/generated/BuildConfig.h` | 构建生成 | [charon.zon](charon.zon) + `-Dconfig` / `-Dpreset` / `-Dinvoke` / `-Dhash` / `-Dseed`（由 [build.zig](build.zig) 写入） | 否（请修改 `.zon` 或 `-D` 参数） | 已忽略 |
-| `include/generated/ApiHashes.h` | 构建生成 | [include/ApiTable.def](include/ApiTable.def)、[include/SyscallTable.def](include/SyscallTable.def)、[charon.zon](charon.zon)（含 `-D` 覆盖）及 [build.zig](build.zig) 内置模块/符号清单 | 否（请修改源清单或 `build.zig`） | 已忽略 |
+| `generated/BuildConfig.h`（缓存；`zig build gen-headers` 可同步至 `include/generated/`） | 构建生成 | [charon.zon](charon.zon) + `-Dconfig` / `-Dpreset` / `-Dinvoke` / `-Dhash` / `-Dseed`（由 [build.zig](build.zig) 写入） | 否（请修改 `.zon` 或 `-D` 参数） | 已忽略 |
+| `generated/ApiHashes.h`（缓存；`zig build gen-headers` 可同步至 `include/generated/`） | 构建生成 | [include/ApiTable.def](include/ApiTable.def)、[include/SyscallTable.def](include/SyscallTable.def)、[charon.zon](charon.zon)（含 `-D` 覆盖）及 [build.zig](build.zig) 内置模块/符号清单 | 否（请修改源清单或 `build.zig`） | 已忽略 |
 | `compile_flags.txt` | 构建生成 | [build.zig](build.zig) + 本机 Zig 工具链路径 | 否（供 `clangd` 使用，每次构建重写） | 已忽略 |
 | `.clangd`、`.zed/` | 个人编辑器配置 | 开发者本地环境 | 按个人需要维护 | 已忽略（不随项目提交） |
 | `include/ApiTable.def`、`include/SyscallTable.def`、`charon.zon`、`include/*.h`、`src/**`、`tests/**` | 手写源码 | 开发者维护 | 是 | 纳入版本控制 |
@@ -113,8 +115,14 @@ zig build -Doptimize=ReleaseFast
 # 构建并运行默认本进程自测（不含硬编码演示载荷与跨进程操作）
 zig build run
 
-# 运行独立的纯 C 测试统计与汇总单元测试（无需目标进程或系统调用）
-zig build test-stats
+# 运行全部纯 C 单元测试（test-stats + test-core）
+zig build test
+
+# 在隔离缓存中编译验证常见配置矩阵（stealth/debug x syscall/api x splitmix64/ReleaseFast）
+zig build check-matrix
+
+# 按需将生成头文件同步到 include/generated/（方便 IDE / clangd 跳转）
+zig build gen-headers
 ```
 
 ### 编译期选项覆盖
@@ -146,7 +154,7 @@ zig build run -Dhash=splitmix64 -Dseed=0x1337CAFEBABE0001
 2. **PEBWalk**（必跑）：编译期/运行期哈希一致性、常规导出、跨模块/API Set 导出转发及负向边界防御。
 3. **Memory & StackSpoof**（必跑；其中 12 参栈转发用例在 `GadFrameSize < 0x68` 时记为 `[SKIP]`）：虚拟内存封装生命周期、`InitSpoofConfig` 合法帧池初始化、多参调用与 `RtlCaptureStackBackTrace` 回溯比对。
 4. **Syscalls**（必跑；`-Dinvoke=api` 时跳过间接系统调用表与跳板用例）：`SyscallAddress` 定位、全表 SSN 绑定一致性、Hook 特征拒绝与本进程 `CHARON_NT` 实际调用校验。
-5. **SleepObf**（暂跳过 `[SKIP]`）：当前 `SleepObf` 返回 `VOID` 且无独立可观测完成/加解密状态，默认自测不执行其休眠周期，也不记录无条件通过。
+5. **SleepObf**（边界必跑；Ekko/Foliage 实跑周期跳过 `[SKIP]`）：校验 `time < 100` 与非法策略返回 `false`；涉及改写自身 `.text` 权限与私有栈的实跑周期在默认自测中暂跳过。
 6. **Inject 边界**（必跑）：仅验证 `RemoteThreadInject`、`ApcInject`、`EarlyBirdApcInject` 的负向参数边界。
 
 **退出码与汇总语义**（由 [src/TestStats.c](src/TestStats.c) 统一判定）：
@@ -154,7 +162,7 @@ zig build run -Dhash=splitmix64 -Dseed=0x1337CAFEBABE0001
 - `1`：`FAILED`（存在失败项，汇总末尾打印失败总数与失败用例名称）。
 - `2`：`NO_CHECKS_RUN`（未执行任何有效检查，如全部跳过或 0 项执行）。
 
-执行 `zig build test-stats` 可独立运行 [tests/TestStatsUnit.c](tests/TestStatsUnit.c)，验证三态测试替身（无结果/明确失败/满足预期）和四类汇总矩阵。
+执行 `zig build test` 可同时运行 [tests/TestStatsUnit.c](tests/TestStatsUnit.c)（三态替身与汇总矩阵）和 [tests/TestCoreUnit.c](tests/TestCoreUnit.c)（`FindGadget`、`NativeUtils`、合成 PE32+、`UNWIND_INFO`、`SortSSN`）。
 
 ---
 
@@ -165,12 +173,11 @@ zig build run -Dhash=splitmix64 -Dseed=0x1337CAFEBABE0001
 - **DLL 加载方式**：通过 `ntdll!LdrLoadDll` 按需加载系统模块，不包含 PE 手动映射或反射式加载（如重定位、IAT 修复、TLS 回调、`RtlAddFunctionTable`）。
 - **实验边界**：聚焦单项原语实现与本进程自测，不包含针对特定安全产品的检测对照实验。
 
-以下问题已知且待后续完善：
-- **构建产物**：当前所有模块与自测编入同一可执行文件并链接 libc，后续可按需拆分独立的无 libc 核心库目标。
-- **导出名大小写语义**：[src/core/PEBWalk.c](src/core/PEBWalk.c) 的 `GetFuncAddrByName` 为忽略大小写匹配，与 Windows `GetProcAddress` 及仓库内区分大小写的 `Hash()`（[src/core/NativeUtils.c](src/core/NativeUtils.c)）不一致。
-- **睡眠混淆状态反馈**：[src/evasion/SleepObf.c](src/evasion/SleepObf.c) 中的 `SleepObf` 当前返回 `VOID`，暂无法在自测中独立判定执行结果，默认标记为 `[SKIP]`。
-- **异常路径与资源回收**：[src/inject/Inject.c](src/inject/Inject.c) 中的 `ApcInject`、`EarlyBirdApcInject` 及 [src/evasion/SleepObf.c](src/evasion/SleepObf.c) 中的 `SleepObfFoliage` 在部分失败分支上尚未补齐完整的清理与回滚。
-- **栈展开验证范围**：[src/evasion/StackSpoof.S](src/evasion/StackSpoof.S) 暂未提供 `.seh_*` 展开信息；目前自测覆盖常规路径下的 `RtlCaptureStackBackTrace` 回溯，异常展开与跨 Windows 版本行为尚未验证。
+后续仍可继续完善的方向：
+- **构建产物**：当前 `Charon` 将运行模块与自测编入同一可执行文件并链接 libc，后续可按需拆分独立的无 libc 核心库目标。
+- **睡眠混淆验证与约束**：`SleepObf` 现已补齐返回状态、同步上下文捕获与失败清理，但 Ekko 仍依赖主映像 `.text` 休眠期无并发执行与计时器回调栈布局，Foliage 的私有栈位于线程 TEB 栈界之外；默认自测暂不执行其 `.text` 加密周期。
+- **字节扫描与多版本验证**：[src/evasion/StackSpoof.c](src/evasion/StackSpoof.c) 中的 `call`/`jmp [rbx]`/`add rsp; ret` 扫描仍是启发式字节匹配（非完整 x64 指令解码）；异常展开路径与跨 Windows 版本稳定性仍待更多实测。
+- **APC 投递策略**：[src/inject/Inject.c](src/inject/Inject.c) 中的 `ApcInject` 会向目标进程所有可打开线程投递 APC，若多个线程进入 alertable 等待可能导致负载被执行多次。
 
 ---
 

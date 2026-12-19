@@ -9,5 +9,6 @@
         "charon.zon",
         "include",
         "src",
+        "tests",
     },
 }

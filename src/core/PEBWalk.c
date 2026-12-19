@@ -1,9 +1,9 @@
 #include "PEBWalk.h"
 #include "Globals.h"
 #include "NativeUtils.h"
-#include "generated/BuildConfig.h"
+#include <generated/BuildConfig.h>
 #if CHARON_USE_HASH_API || CHARON_USE_HASH_MODULE || CHARON_USE_HASH_SECTION
-#include "generated/ApiHashes.h"
+#include <generated/ApiHashes.h>
 #endif
 
 #define CHARON_MAX_FORWARD_DEPTH 16

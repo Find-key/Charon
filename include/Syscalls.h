@@ -1,7 +1,7 @@
 #pragma once
 
 #include "WinTypes.h"
-#include "generated/BuildConfig.h"
+#include <generated/BuildConfig.h>
 
 /* ==================== 编译期 NT 原语调用分发宏 ==================== */
 

@@ -8,8 +8,8 @@
 #include "SleepObf.h"
 #include "StackSpoof.h"
 #include "Syscalls.h"
-#include "generated/BuildConfig.h"
-#include "generated/ApiHashes.h"
+#include <generated/BuildConfig.h>
+#include <generated/ApiHashes.h>
 
 #include <stdio.h>
 

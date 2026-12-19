@@ -2,9 +2,9 @@
 #include "Globals.h"
 #include "Memory.h"
 #include "PEBWalk.h"
-#include "generated/BuildConfig.h"
+#include <generated/BuildConfig.h>
 #if (CHARON_USE_INDIRECT_SYSCALL && CHARON_USE_HASH_SYSCALL) || CHARON_USE_HASH_SECTION
-#include "generated/ApiHashes.h"
+#include <generated/ApiHashes.h>
 #endif
 
 /* ==================== 内部辅助函数 ==================== */

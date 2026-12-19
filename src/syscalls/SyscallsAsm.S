@@ -1,4 +1,4 @@
-#include "generated/BuildConfig.h"
+#include <generated/BuildConfig.h>
 
 .intel_syntax noprefix
 

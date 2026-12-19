@@ -1,5 +1,5 @@
 #include "NativeUtils.h"
-#include "generated/BuildConfig.h"
+#include <generated/BuildConfig.h>
 
 /* ==================== 内部哈希步进与收尾 ==================== */
 
