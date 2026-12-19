@@ -5,12 +5,18 @@
 
 .text
 .globl ShadowCall
+.seh_proc ShadowCall
 /* ULONG_PTR ShadowCall(PVOID func [rcx], Parameter* para [rdx]) */
 ShadowCall:
     push rbx                    /* 保存非易失寄存器 rbx, rbp, r12 */
+    .seh_pushreg rbx
     push rbp
+    .seh_pushreg rbp
     push r12
+    .seh_pushreg r12
     sub rsp, 16                 /* 分配 SPOOF_CALL_CTX (16B) 并保持 rsp 16 字节对齐 */
+    .seh_stackalloc 16
+    .seh_endprologue
 
     test rcx, rcx
     jz .Lfail
@@ -32,6 +38,30 @@ ShadowCall:
     jz .Lfail
 
 .Lready:
+    lea r10, [rip + g_SpoofConfig]
+
+    /* 在构造合成帧之前校验参数个数与 Frame 0 容量，禁止静默截断 */
+    mov r9d, dword ptr [r10 + 0x08]
+    cmp r9d, 0x28
+    jb .Lfail
+
+    test rdx, rdx
+    jz .Lparams_ok
+
+    movzx eax, byte ptr [rdx]
+    cmp eax, 12
+    ja .Lfail
+
+    cmp eax, 4
+    jle .Lparams_ok
+
+    mov r8d, r9d
+    sub r8d, 8
+    shr r8d, 3
+    cmp eax, r8d
+    ja .Lfail
+
+.Lparams_ok:
     /* 填写恢复上下文：rbx 指向 SPOOF_CALL_CTX（[rbx+0]=.Lcleanup, [rbx+8]=原 rsp_ctx） */
     lea rax, [rip + .Lcleanup]
     mov qword ptr [rsp], rax
@@ -40,7 +70,6 @@ ShadowCall:
 
     mov r11, rcx                /* r11 = 目标函数指针 */
     mov r12, rdx                /* r12 = Parameter* para */
-    lea r10, [rip + g_SpoofConfig]
 
     /* 自底向上构造与 .pdata / UNWIND_INFO 严格对齐的合成栈帧链 */
     sub rsp, 8
@@ -95,22 +124,11 @@ ShadowCall:
     test r12, r12
     jz .Lcall
 
-    /* 若存在 5+ 参数，按 Frame 0 可用槽位上限拷贝第 5~12 个栈参数 */
+    /* 前面已校验 NumberOfParameter <= 12 且 <= (GadFrameSize - 8) / 8，安全拷贝第 5~12 栈参数 */
     movzx eax, byte ptr [r12]
     cmp eax, 4
     jle .Lreg_args
 
-    cmp eax, 12
-    jle .Largs_max_ok
-    mov eax, 12
-.Largs_max_ok:
-    mov edx, dword ptr [r10 + 0x08]
-    sub edx, 8
-    shr edx, 3
-    cmp eax, edx
-    jle .Lstack_arg_init
-    mov eax, edx
-.Lstack_arg_init:
     mov rcx, 4
 .Lstack_arg_loop:
     cmp rcx, rax
@@ -145,3 +163,4 @@ ShadowCall:
     pop rbp
     pop rbx
     ret
+.seh_endproc

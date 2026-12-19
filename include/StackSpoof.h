@@ -40,8 +40,9 @@ typedef struct _SPOOF_CONFIG {
     DWORD       BaseThreadSize;                   /* +0x28: BaseThreadInitThunk 栈帧大小 */
     PVOID       RtlThreadRet;                     /* +0x30: ntdll!RtlUserThreadStart 内 call 后返回地址 */
     DWORD       RtlThreadSize;                    /* +0x38: RtlUserThreadStart 栈帧大小 */
+    DWORD       Reserved;                         /* +0x3C: 对齐填充，确保 Frame1PoolCount 位于 +0x40 */
     DWORD       Frame1PoolCount;                  /* +0x40: 候选中间帧数量 (1..CHARON_SPOOF_POOL_SIZE) */
-    DWORD       Reserved;                         /* +0x44: 对齐填充 */
+    DWORD       Reserved2;                        /* +0x44: 对齐填充，确保 Frame1Pool 8 字节对齐于 +0x48 */
     SPOOF_FRAME Frame1Pool[CHARON_SPOOF_POOL_SIZE]; /* +0x48: 候选中间帧池（每项 16 字节） */
     PVOID       SleepRetGadget;                   /* +0xC8: ntdll .text 内 add rsp, N; ret 帧地址 */
     DWORD       SleepFrameSize;                   /* +0xD0: SleepRetGadget 对应栈帧大小 (>= 0x28) */
@@ -74,3 +75,21 @@ ULONG_PTR ShadowCall(PVOID func, Parameter* para);
  * @return PVOID  成功返回 gadget 地址，失败返回 NULL
  */
 PVOID InitSpoofGadget(VOID);
+
+/**
+ * @brief 解析指定 PE 映像内的 RUNTIME_FUNCTION / UNWIND_INFO（含间接记录与 CHAININFO）计算静态栈帧大小
+ *
+ * @param[in]   modBase       模块映像基址
+ * @param[in]   imageSize     模块 SizeOfImage（用于全部指针与展开码边界校验）
+ * @param[in]   rf            目标 RUNTIME_FUNCTION 指针
+ * @param[out]  outFrameSize  输出对齐后的栈帧大小（满足 (size & 0xF) == 8）
+ * @param[out]  outPrologSize 可选输出首段 UNWIND_INFO 的 SizeOfProlog
+ *
+ * @return BOOL  校验并解析成功返回 TRUE，否则返回 FALSE
+ */
+BOOL CalcUnwindFrameSizeBounded(
+    PBYTE             modBase,
+    DWORD             imageSize,
+    PRUNTIME_FUNCTION rf,
+    DWORD*            outFrameSize,
+    BYTE*             outPrologSize);
