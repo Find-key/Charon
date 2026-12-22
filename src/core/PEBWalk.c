@@ -9,9 +9,9 @@
 #define CHARON_MAX_FORWARD_DEPTH 16
 #define CHARON_MAX_DLL_NAME      260
 
-static PBYTE PEBAddress = NULL;
-static PBYTE LdrAddress = NULL;
-static PLIST_ENTRY InLoadOrderListHead = NULL;
+static PBYTE g_PEBAddress = NULL;
+static PBYTE g_LdrAddress = NULL;
+static PLIST_ENTRY g_InLoadOrderListHead = NULL;
 
 static PVOID GetFuncAddrByNameImpl(HMODULE dll, PCSTR funcname, DWORD depth);
 static PVOID GetFuncAddrByHashImpl(HMODULE dll, DWORD64 hash, DWORD depth);
@@ -435,9 +435,9 @@ bool GetSectionAddrByHash(PVOID img, DWORD64 hash, SectionInfo* sec) {
  */
 VOID PLIInit(VOID) {
     PPEB peb = (PPEB)__readgsqword(0x60);
-    PEBAddress = (PBYTE)peb;
-    LdrAddress = (PBYTE)peb->Ldr;
-    InLoadOrderListHead = &peb->Ldr->InLoadOrderModuleList;
+    g_PEBAddress = (PBYTE)peb;
+    g_LdrAddress = (PBYTE)peb->Ldr;
+    g_InLoadOrderListHead = &peb->Ldr->InLoadOrderModuleList;
 
     ImageAddress = peb->ImageBaseAddress;
     PIMAGE_NT_HEADERS64 nt = NULL;
@@ -454,12 +454,12 @@ VOID PLIInit(VOID) {
 }
 
 HMODULE GetDLLBaseAddrByName(PCSTR dllname) {
-    if (!dllname || !InLoadOrderListHead) {
+    if (!dllname || !g_InLoadOrderListHead) {
         return NULL;
     }
 
-    for (PLIST_ENTRY link = InLoadOrderListHead->Flink;
-         link != InLoadOrderListHead;
+    for (PLIST_ENTRY link = g_InLoadOrderListHead->Flink;
+         link != g_InLoadOrderListHead;
          link = link->Flink) {
         PLDR_DATA_TABLE_ENTRY entry = (PLDR_DATA_TABLE_ENTRY)link;
         if (entry->BaseDllName.Buffer && entry->BaseDllName.Length > 0) {
@@ -474,12 +474,12 @@ HMODULE GetDLLBaseAddrByName(PCSTR dllname) {
 }
 
 HMODULE GetDLLBaseAddrByHash(DWORD64 hash) {
-    if (!InLoadOrderListHead) {
+    if (!g_InLoadOrderListHead) {
         return NULL;
     }
 
-    for (PLIST_ENTRY link = InLoadOrderListHead->Flink;
-         link != InLoadOrderListHead;
+    for (PLIST_ENTRY link = g_InLoadOrderListHead->Flink;
+         link != g_InLoadOrderListHead;
          link = link->Flink) {
         PLDR_DATA_TABLE_ENTRY entry = (PLDR_DATA_TABLE_ENTRY)link;
         if (entry->BaseDllName.Buffer && entry->BaseDllName.Length > 0) {

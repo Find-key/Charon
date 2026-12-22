@@ -14,7 +14,8 @@ PVOID MemAlloc(SIZE_T size) {
     PVOID  Address = NULL;
     SIZE_T MemSize = size;
 
-    if (NT_SUCCESS(CHARON_NT(NtAllocateVirtualMemory)(NtCurrentProcess(), &Address, 0, &MemSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))) {
+    if (NT_SUCCESS(CHARON_NT(NtAllocateVirtualMemory)(
+            NtCurrentProcess(), &Address, 0, &MemSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))) {
         return Address;
     }
 

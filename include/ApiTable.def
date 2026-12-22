@@ -46,6 +46,18 @@ API_ENTRY(MOD_KERNEL32, BOOL, WINAPI, CreateProcessW, (
     LPPROCESS_INFORMATION lpProcessInformation
 ))
 
+/* 注入自测：定位当前映像路径、读取自建样例目标的退出码 */
+API_ENTRY(MOD_KERNEL32, DWORD, WINAPI, GetModuleFileNameW, (
+    HMODULE hModule,
+    LPWSTR  lpFilename,
+    DWORD   nSize
+))
+
+API_ENTRY(MOD_KERNEL32, BOOL, WINAPI, GetExitCodeProcess, (
+    HANDLE  hProcess,
+    LPDWORD lpExitCode
+))
+
 /* ==================== ntdll.dll ==================== */
 
 /* 动态模块加载与导出解析（置于首位：确保后续 API 在 Name 模式下可复用 LdrGetProcedureAddress 回退） */
@@ -118,13 +130,6 @@ API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtSignalAndWaitForSingleObject, (
     PLARGE_INTEGER Timeout
 ))
 
-API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtOpenProcess, (
-    PHANDLE            ProcessHandle,
-    ACCESS_MASK        DesiredAccess,
-    POBJECT_ATTRIBUTES ObjectAttributes,
-    PCLIENT_ID         ClientId
-))
-
 API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtWriteVirtualMemory, (
     HANDLE  ProcessHandle,
     PVOID   BaseAddress,
@@ -175,11 +180,13 @@ API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtTestAlert, (
     VOID
 ))
 
-API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtOpenThread, (
-    PHANDLE            ThreadHandle,
-    ACCESS_MASK        DesiredAccess,
-    POBJECT_ATTRIBUTES ObjectAttributes,
-    PCLIENT_ID         ClientId
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtGetNextThread, (
+    HANDLE      ProcessHandle,
+    HANDLE      ThreadHandle,
+    ACCESS_MASK DesiredAccess,
+    ULONG       HandleAttributes,
+    ULONG       Flags,
+    PHANDLE     NewThreadHandle
 ))
 
 API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtResumeThread, (
@@ -246,6 +253,69 @@ API_ENTRY(MOD_NTDLL, USHORT, NTAPI, RtlCaptureStackBackTrace, (
     ULONG  FramesToCapture,
     PVOID* BackTrace,
     PULONG BackTraceHash
+))
+
+/* 句柄枚举、对象类型、线程池与 IOCP（用于 ThreadPool 研究） */
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtQueryInformationProcess, (
+    HANDLE ProcessHandle,
+    ULONG  ProcessInformationClass,
+    PVOID  ProcessInformation,
+    ULONG  ProcessInformationLength,
+    PULONG ReturnLength
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtDuplicateObject, (
+    HANDLE      SourceProcessHandle,
+    HANDLE      SourceHandle,
+    HANDLE      TargetProcessHandle,
+    PHANDLE     TargetHandle,
+    ACCESS_MASK DesiredAccess,
+    ULONG       HandleAttributes,
+    ULONG       Options
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtQueryObject, (
+    HANDLE Handle,
+    ULONG  ObjectInformationClass,
+    PVOID  ObjectInformation,
+    ULONG  ObjectInformationLength,
+    PULONG ReturnLength
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtQueryInformationWorkerFactory, (
+    HANDLE                 WorkerFactoryHandle,
+    WORKERFACTORYINFOCLASS WorkerFactoryInformationClass,
+    PVOID                  WorkerFactoryInformation,
+    ULONG                  WorkerFactoryInformationLength,
+    PULONG                 ReturnLength
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, NtSetIoCompletion, (
+    HANDLE    IoCompletionHandle,
+    PVOID     KeyContext,
+    PVOID     ApcContext,
+    NTSTATUS  IoStatus,
+    ULONG_PTR IoStatusInformation
+))
+
+API_ENTRY(MOD_NTDLL, NTSTATUS, NTAPI, TpAllocWork, (
+    PTP_WORK*            WorkReturn,
+    PTP_WORK_CALLBACK    Callback,
+    PVOID                Context,
+    PTP_CALLBACK_ENVIRON CallbackEnviron
+))
+
+API_ENTRY(MOD_NTDLL, VOID, NTAPI, TpPostWork, (
+    PTP_WORK Work
+))
+
+API_ENTRY(MOD_NTDLL, VOID, NTAPI, TpWaitForWork, (
+    PTP_WORK Work,
+    LOGICAL  CancelPendingCallbacks
+))
+
+API_ENTRY(MOD_NTDLL, VOID, NTAPI, TpReleaseWork, (
+    PTP_WORK Work
 ))
 
 /* ==================== advapi32.dll ==================== */

@@ -67,13 +67,6 @@ SYSCALL_ENTRY(NTSTATUS, NTAPI, NtSignalAndWaitForSingleObject, (
     PLARGE_INTEGER Timeout
 ))
 
-SYSCALL_ENTRY(NTSTATUS, NTAPI, NtOpenProcess, (
-    PHANDLE            ProcessHandle,
-    ACCESS_MASK        DesiredAccess,
-    POBJECT_ATTRIBUTES ObjectAttributes,
-    PCLIENT_ID         ClientId
-))
-
 SYSCALL_ENTRY(NTSTATUS, NTAPI, NtWriteVirtualMemory, (
     HANDLE  ProcessHandle,
     PVOID   BaseAddress,
@@ -124,16 +117,28 @@ SYSCALL_ENTRY(NTSTATUS, NTAPI, NtTestAlert, (
     VOID
 ))
 
-SYSCALL_ENTRY(NTSTATUS, NTAPI, NtOpenThread, (
-    PHANDLE            ThreadHandle,
-    ACCESS_MASK        DesiredAccess,
-    POBJECT_ATTRIBUTES ObjectAttributes,
-    PCLIENT_ID         ClientId
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtGetNextThread, (
+    HANDLE      ProcessHandle,
+    HANDLE      ThreadHandle,
+    ACCESS_MASK DesiredAccess,
+    ULONG       HandleAttributes,
+    ULONG       Flags,
+    PHANDLE     NewThreadHandle
 ))
 
 SYSCALL_ENTRY(NTSTATUS, NTAPI, NtResumeThread, (
     HANDLE ThreadHandle,
     PULONG PreviousSuspendCount
+))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtDuplicateObject, (
+    HANDLE      SourceProcessHandle,
+    HANDLE      SourceHandle,
+    HANDLE      TargetProcessHandle,
+    PHANDLE     TargetHandle,
+    ACCESS_MASK DesiredAccess,
+    ULONG       HandleAttributes,
+    ULONG       Options
 ))
 
 SYSCALL_ENTRY(NTSTATUS, NTAPI, NtQuerySystemInformation, (
@@ -151,4 +156,37 @@ SYSCALL_ENTRY(NTSTATUS, NTAPI, NtTerminateProcess, (
 SYSCALL_ENTRY(NTSTATUS, NTAPI, NtTerminateThread, (
     HANDLE   ThreadHandle,
     NTSTATUS ExitStatus
+))
+
+/* 句柄枚举、对象类型、WorkerFactory 与 IOCP（用于 ThreadPool 研究） */
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtQueryInformationProcess, (
+    HANDLE ProcessHandle,
+    ULONG  ProcessInformationClass,
+    PVOID  ProcessInformation,
+    ULONG  ProcessInformationLength,
+    PULONG ReturnLength
+))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtQueryObject, (
+    HANDLE Handle,
+    ULONG  ObjectInformationClass,
+    PVOID  ObjectInformation,
+    ULONG  ObjectInformationLength,
+    PULONG ReturnLength
+))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtQueryInformationWorkerFactory, (
+    HANDLE                 WorkerFactoryHandle,
+    WORKERFACTORYINFOCLASS WorkerFactoryInformationClass,
+    PVOID                  WorkerFactoryInformation,
+    ULONG                  WorkerFactoryInformationLength,
+    PULONG                 ReturnLength
+))
+
+SYSCALL_ENTRY(NTSTATUS, NTAPI, NtSetIoCompletion, (
+    HANDLE    IoCompletionHandle,
+    PVOID     KeyContext,
+    PVOID     ApcContext,
+    NTSTATUS  IoStatus,
+    ULONG_PTR IoStatusInformation
 ))

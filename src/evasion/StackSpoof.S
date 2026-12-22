@@ -73,7 +73,7 @@ ShadowCall:
 
     /* 自底向上构造与 .pdata / UNWIND_INFO 严格对齐的合成栈帧链 */
     sub rsp, 8
-    mov qword ptr [rsp], 0                      /* 线程栈底 0 终止返回地址 */
+    mov qword ptr [rsp], 0      /* 线程栈底 0 终止返回地址 */
 
     /* Frame 3: ntdll!RtlUserThreadStart */
     mov eax, dword ptr [r10 + 0x38]
@@ -119,7 +119,7 @@ ShadowCall:
     sub rsp, rax
     sub rsp, 8
     mov rax, qword ptr [r10 + 0x00]
-    mov qword ptr [rsp], rax                    /* 栈顶返回地址指向 jmp qword ptr [rbx] */
+    mov qword ptr [rsp], rax    /* 栈顶返回地址指向 jmp qword ptr [rbx] */
 
     test r12, r12
     jz .Lcall
@@ -139,11 +139,11 @@ ShadowCall:
     jmp .Lstack_arg_loop
 
 .Lreg_args:
-    /* 按 Win64 ABI 从 Parameter->Par[0..3]（偏移 +8..+32）加载前 4 个寄存器参数 */
-    mov rcx, qword ptr [r12 + 8]
-    mov rdx, qword ptr [r12 + 16]
-    mov r8,  qword ptr [r12 + 24]
-    mov r9,  qword ptr [r12 + 32]
+    /* 按 Win64 ABI 从 Parameter->Par[0..3]（偏移 +0x08..+0x20）加载前 4 个寄存器参数 */
+    mov rcx, qword ptr [r12 + 0x08]
+    mov rdx, qword ptr [r12 + 0x10]
+    mov r8,  qword ptr [r12 + 0x18]
+    mov r9,  qword ptr [r12 + 0x20]
 
 .Lcall:
     jmp r11                     /* 切入目标函数；目标函数 ret 时经 jmp [rbx] 回到 .Lcleanup */

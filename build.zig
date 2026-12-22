@@ -27,8 +27,11 @@ pub fn build(b: *std.Build) void {
     b.dependOnFileContents(b.path("include/ApiTable.def"));
     b.dependOnFileContents(b.path("include/SyscallTable.def"));
 
-    const exe = createCharonExe(b, "Charon", target, optimize, config_path, build_cfg);
+    const exe = createCharonExe(b, "Charon", target, optimize, config_path, build_cfg, false);
     b.installArtifact(exe);
+
+    const selftest_exe = createCharonExe(b, "CharonSelfTest", target, optimize, config_path, build_cfg, true);
+    b.installArtifact(selftest_exe);
 
     // 为 clangd / Zed 生成与本机 Zig 工具链匹配的 compile_flags.txt
     if (std.fs.path.dirname(b.graph.zig_exe)) |zig_dir| {
@@ -38,6 +41,7 @@ pub fn build(b: *std.Build) void {
         const flags_content = b.fmt(
             \\--target=x86_64-windows-gnu
             \\-Iinclude
+            \\-Itests
             \\-isystem
             \\{s}/lib/include
             \\-isystem
@@ -73,81 +77,15 @@ pub fn build(b: *std.Build) void {
     run_cmd.step.dependOn(b.getInstallStep());
     run_cmd.addPassthruArgs();
 
-    const run_step = b.step("run", "Run Charon");
+    const run_step = b.step("run", "Run Charon main executable");
     run_step.dependOn(&run_cmd.step);
 
-    // 独立纯 C 统计与汇总单元测试目标（不链接注入/休眠/系统调用实现）
-    const unit_module = b.createModule(.{
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    });
-    unit_module.addIncludePath(b.path("include"));
-    unit_module.addCSourceFiles(.{
-        .files = &.{
-            "src/TestStats.c",
-            "tests/TestStatsUnit.c",
-        },
-        .flags = charon_c_flags,
-    });
-    const unit_exe = b.addExecutable(.{
-        .name = "CharonTestStats",
-        .root_module = unit_module,
-    });
-    unit_exe.subsystem = .console;
-    const unit_run = b.addRunArtifact(unit_exe);
-    const unit_step = b.step("test-stats", "Run test stats & summary unit checks");
-    unit_step.dependOn(&unit_run.step);
+    const selftest_cmd = b.addRunArtifact(selftest_exe);
+    selftest_cmd.step.dependOn(b.getInstallStep());
+    selftest_cmd.addPassthruArgs();
 
-    // 独立核心逻辑纯 C 单元测试目标（合成 PE/UNWIND_INFO/Gadget，无外部进程与系统调用）
-    const core_cfg = EffectiveBuildConfig{
-        .invoke_mode = .api,
-        .api_resolve = .hash,
-        .module_resolve = .hash,
-        .section_resolve = .hash,
-        .syscall_resolve = .hash,
-        .obfuscate_module_names = true,
-        .hash_algo = .fnv1a,
-        .hash_seed = defaultHashSeed(.fnv1a),
-    };
-    const core_gen = b.addWriteFiles();
-    _ = core_gen.add("generated/BuildConfig.h", formatBuildConfigHeader(b, "unit-core", core_cfg));
-    _ = core_gen.add("generated/ApiHashes.h", generateApiHashesHeader(b, core_cfg.hash_algo, core_cfg.hash_seed));
-
-    const core_module = b.createModule(.{
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    });
-    core_module.addIncludePath(core_gen.getDirectory());
-    core_module.addIncludePath(b.path("include"));
-    core_module.addCMacro("UNICODE", "1");
-    core_module.addCMacro("_UNICODE", "1");
-    core_module.addCSourceFiles(.{
-        .files = &.{
-            "src/core/Globals.c",
-            "src/core/NativeUtils.c",
-            "src/core/PEBWalk.c",
-            "src/memory/Memory.c",
-            "src/evasion/StackSpoof.c",
-            "src/syscalls/Syscalls.c",
-            "tests/TestCoreUnit.c",
-        },
-        .flags = charon_c_flags,
-    });
-    const core_exe = b.addExecutable(.{
-        .name = "CharonTestCore",
-        .root_module = core_module,
-    });
-    core_exe.subsystem = .console;
-    const core_run = b.addRunArtifact(core_exe);
-    const core_step = b.step("test-core", "Run pure-C core module unit checks");
-    core_step.dependOn(&core_run.step);
-
-    // 聚合纯 C 单元测试
-    const test_step = b.step("test", "Run all pure-C unit tests (test-stats + test-core)");
-    test_step.dependOn(&unit_run.step);
-    test_step.dependOn(&core_run.step);
+    const test_step = b.step("test", "Run CharonSelfTest (supports --list / --suite <name>)");
+    test_step.dependOn(&selftest_cmd.step);
 
     // 配置矩阵编译验证（使用隔离头文件目录，互不覆盖）
     const matrix_step = b.step("check-matrix", "Compile Charon across config matrix (stealth/debug x syscall/api x ReleaseFast)");
@@ -210,8 +148,10 @@ pub fn build(b: *std.Build) void {
         },
     };
     for (matrix_cases) |mc| {
-        const m_exe = createCharonExe(b, mc.name, target, mc.opt, mc.name, mc.cfg);
+        const m_exe = createCharonExe(b, mc.name, target, mc.opt, mc.name, mc.cfg, false);
+        const m_test = createCharonExe(b, b.fmt("{s}_SelfTest", .{mc.name}), target, mc.opt, mc.name, mc.cfg, true);
         matrix_step.dependOn(&m_exe.step);
+        matrix_step.dependOn(&m_test.step);
     }
 }
 
@@ -221,6 +161,29 @@ const charon_c_flags: []const []const u8 = &.{
     "-Wno-unused-parameter",
 };
 
+const charon_core_c_files: []const []const u8 = &.{
+    "src/core/ApiResolve.c",
+    "src/core/Globals.c",
+    "src/core/NativeUtils.c",
+    "src/core/PEBWalk.c",
+    "src/evasion/SleepObf.c",
+    "src/evasion/StackSpoof.c",
+    "src/inject/Inject.c",
+    "src/inject/InjectUtil.c",
+    "src/memory/Memory.c",
+    "src/syscalls/Syscalls.c",
+};
+
+const charon_selftest_c_files: []const []const u8 = &.{
+    "tests/SelfTestMain.c",
+    "tests/TestCore.c",
+    "tests/TestMemory.c",
+    "tests/TestEvasion.c",
+    "tests/TestSyscalls.c",
+    "tests/TestInject.c",
+    "tests/InjectProbe.c",
+};
+
 fn createCharonExe(
     b: *std.Build,
     name: []const u8,
@@ -228,6 +191,7 @@ fn createCharonExe(
     optimize: std.builtin.OptimizeMode,
     config_label: []const u8,
     cfg: EffectiveBuildConfig,
+    is_selftest: bool,
 ) *std.Build.Step.Compile {
     const gen_wf = b.addWriteFiles();
     _ = gen_wf.add("generated/BuildConfig.h", formatBuildConfigHeader(b, config_label, cfg));
@@ -245,22 +209,23 @@ fn createCharonExe(
     mod.addCMacro("UNICODE", "1");
     mod.addCMacro("_UNICODE", "1");
     mod.addCSourceFiles(.{
-        .files = &.{
-            "src/main.c",
-            "src/Test.c",
-            "src/TestStats.c",
-            "src/core/ApiResolve.c",
-            "src/core/Globals.c",
-            "src/core/NativeUtils.c",
-            "src/core/PEBWalk.c",
-            "src/evasion/SleepObf.c",
-            "src/evasion/StackSpoof.c",
-            "src/inject/Inject.c",
-            "src/memory/Memory.c",
-            "src/syscalls/Syscalls.c",
-        },
+        .files = charon_core_c_files,
         .flags = charon_c_flags,
     });
+    if (is_selftest) {
+        mod.addIncludePath(b.path("tests"));
+        mod.addCSourceFiles(.{
+            .files = charon_selftest_c_files,
+            .flags = charon_c_flags,
+        });
+    } else {
+        mod.addCSourceFiles(.{
+            .files = &.{
+                "src/main.c",
+            },
+            .flags = charon_c_flags,
+        });
+    }
     mod.addAssemblyFile(b.path("src/evasion/StackSpoof.S"));
     mod.addAssemblyFile(b.path("src/syscalls/SyscallsAsm.S"));
 

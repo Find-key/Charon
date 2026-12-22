@@ -112,6 +112,8 @@ typedef PVOID               HMODULE;
 
 typedef LONG                NTSTATUS;
 typedef ULONG               ACCESS_MASK;
+typedef ULONG               LOGICAL;
+typedef LOGICAL*            PLOGICAL;
 
 /* ==================== 内核与系统常用结构体 ==================== */
 typedef union _LARGE_INTEGER {
@@ -512,15 +514,32 @@ static const DWORD MEM_COMMIT             = 0x1000;
 static const DWORD MEM_RESERVE            = 0x2000;
 static const DWORD MEM_RELEASE            = 0x8000;
 
-static const ACCESS_MASK PROCESS_CREATE_THREAD = 0x0002;
-static const ACCESS_MASK PROCESS_VM_OPERATION  = 0x0008;
-static const ACCESS_MASK PROCESS_VM_WRITE      = 0x0020;
+static const ACCESS_MASK PROCESS_CREATE_THREAD     = 0x0002;
+static const ACCESS_MASK PROCESS_DUP_HANDLE        = 0x0040;
+static const ACCESS_MASK PROCESS_VM_OPERATION      = 0x0008;
+static const ACCESS_MASK PROCESS_VM_WRITE          = 0x0020;
+static const ACCESS_MASK PROCESS_QUERY_INFORMATION = 0x0400;
+static const ACCESS_MASK IO_COMPLETION_MODIFY_STATE = 0x0002;
 
 static const ACCESS_MASK THREAD_ALL_ACCESS     = 0x001FFFFF;
 static const ACCESS_MASK THREAD_SET_CONTEXT    = 0x0010;
 
+static const ULONG DUPLICATE_SAME_ACCESS       = 0x00000002;
+
 static const DWORD CREATE_SUSPENDED            = 0x00000004;
+static const DWORD CREATE_NO_WINDOW            = 0x08000000;
+
+static const DWORD WAIT_OBJECT_0               = 0x00000000;
+static const DWORD WAIT_TIMEOUT                = 0x00000102;
+
 static const NTSTATUS STATUS_INFO_LENGTH_MISMATCH = ((NTSTATUS)0xC0000004L);
+static const NTSTATUS STATUS_BUFFER_TOO_SMALL      = ((NTSTATUS)0xC0000023L);
+static const NTSTATUS STATUS_BUFFER_OVERFLOW       = ((NTSTATUS)0x80000005L);
+static const NTSTATUS STATUS_USER_APC              = ((NTSTATUS)0x000000C0L);
+static const NTSTATUS STATUS_TIMEOUT               = ((NTSTATUS)0x00000102L);
+
+static const ULONG ProcessHandleInformation = 51U;
+static const ULONG ObjectTypeInformation    = 2U;
 
 /* ==================== 进程创建与系统信息结构 ==================== */
 typedef struct _STARTUPINFOW {
@@ -591,3 +610,133 @@ typedef struct _SYSTEM_PROCESS_INFORMATION {
     LARGE_INTEGER             Reserved7[6];
     SYSTEM_THREAD_INFORMATION Threads[1];
 } SYSTEM_PROCESS_INFORMATION, *PSYSTEM_PROCESS_INFORMATION;
+
+/* ==================== 句柄快照、对象类型与线程池结构 ==================== */
+typedef struct _GENERIC_MAPPING {
+    ACCESS_MASK GenericRead;
+    ACCESS_MASK GenericWrite;
+    ACCESS_MASK GenericExecute;
+    ACCESS_MASK GenericAll;
+} GENERIC_MAPPING, *PGENERIC_MAPPING;
+
+typedef struct _PROCESS_HANDLE_TABLE_ENTRY_INFO {
+    HANDLE      HandleValue;
+    ULONG_PTR   HandleCount;
+    ULONG_PTR   PointerCount;
+    ACCESS_MASK GrantedAccess;
+    ULONG       ObjectTypeIndex;
+    ULONG       HandleAttributes;
+    ULONG       Reserved;
+} PROCESS_HANDLE_TABLE_ENTRY_INFO, *PPROCESS_HANDLE_TABLE_ENTRY_INFO;
+
+typedef struct _PROCESS_HANDLE_SNAPSHOT_INFORMATION {
+    ULONG_PTR                       NumberOfHandles;
+    ULONG_PTR                       Reserved;
+    PROCESS_HANDLE_TABLE_ENTRY_INFO Handles[1];
+} PROCESS_HANDLE_SNAPSHOT_INFORMATION, *PPROCESS_HANDLE_SNAPSHOT_INFORMATION;
+
+typedef struct _OBJECT_TYPE_INFORMATION {
+    UNICODE_STRING  TypeName;
+    ULONG           TotalNumberOfObjects;
+    ULONG           TotalNumberOfHandles;
+    ULONG           TotalPagedPoolUsage;
+    ULONG           TotalNonPagedPoolUsage;
+    ULONG           TotalNamePoolUsage;
+    ULONG           TotalHandleTableUsage;
+    ULONG           HighWaterNumberOfObjects;
+    ULONG           HighWaterNumberOfHandles;
+    ULONG           HighWaterPagedPoolUsage;
+    ULONG           HighWaterNonPagedPoolUsage;
+    ULONG           HighWaterNamePoolUsage;
+    ULONG           HighWaterHandleTableUsage;
+    ULONG           InvalidAttributes;
+    GENERIC_MAPPING GenericMapping;
+    ULONG           ValidAccessMask;
+    BOOLEAN         SecurityRequired;
+    BOOLEAN         MaintainHandleCount;
+    UCHAR           TypeIndex;
+    CHAR            ReservedByte;
+    ULONG           PoolType;
+    ULONG           DefaultPagedPoolCharge;
+    ULONG           DefaultNonPagedPoolCharge;
+} OBJECT_TYPE_INFORMATION, *POBJECT_TYPE_INFORMATION;
+
+typedef enum _WORKERFACTORYINFOCLASS {
+    WorkerFactoryTimeout = 0,
+    WorkerFactoryRetryTimeout = 1,
+    WorkerFactoryIdleTimeout = 2,
+    WorkerFactoryBindingCount = 3,
+    WorkerFactoryThreadMinimum = 4,
+    WorkerFactoryThreadMaximum = 5,
+    WorkerFactoryPaused = 6,
+    WorkerFactoryBasicInformation = 7,
+    MaxWorkerFactoryInfoClass = 8
+} WORKERFACTORYINFOCLASS;
+
+typedef struct _WORKER_FACTORY_BASIC_INFORMATION {
+    LARGE_INTEGER Timeout;
+    LARGE_INTEGER RetryTimeout;
+    LARGE_INTEGER IdleTimeout;
+    BOOLEAN       Paused;
+    BOOLEAN       TimerSet;
+    BOOLEAN       QueuedToExWorker;
+    BOOLEAN       MayCreate;
+    BOOLEAN       CreateInProgress;
+    BOOLEAN       InsertedIntoQueue;
+    BOOLEAN       Shutdown;
+    BYTE          Padding0;
+    ULONG         BindingCount;
+    ULONG         ThreadMinimum;
+    ULONG         ThreadMaximum;
+    ULONG         PendingWorkerCount;
+    ULONG         WaitingWorkerCount;
+    ULONG         TotalWorkerCount;
+    ULONG         ReleaseCount;
+    BYTE          Padding1[4];
+    LONGLONG      InfiniteWaitGoal;
+    PVOID         StartRoutine;
+    PVOID         StartParameter;
+    HANDLE        ProcessId;
+    SIZE_T        StackReserve;
+    SIZE_T        StackCommit;
+    NTSTATUS      LastThreadCreationStatus;
+    BYTE          Padding2[4];
+} WORKER_FACTORY_BASIC_INFORMATION, *PWORKER_FACTORY_BASIC_INFORMATION;
+
+typedef struct _TP_WORK TP_WORK, *PTP_WORK;
+typedef struct _TP_CALLBACK_INSTANCE TP_CALLBACK_INSTANCE, *PTP_CALLBACK_INSTANCE;
+typedef struct _TP_CALLBACK_ENVIRON TP_CALLBACK_ENVIRON, *PTP_CALLBACK_ENVIRON;
+
+typedef VOID (NTAPI* PTP_WORK_CALLBACK)(
+    PTP_CALLBACK_INSTANCE Instance,
+    PVOID                 Context,
+    PTP_WORK              Work
+);
+
+typedef struct _TP_TASK {
+    PVOID      Callbacks;
+    ULONG      NumaNode;
+    UCHAR      IdealProcessor;
+    BYTE       Padding0[3];
+    LIST_ENTRY PostGuardLinks;
+} TP_TASK, *PTP_TASK;
+
+typedef struct _TP_DIRECT {
+    TP_TASK    Task;
+    ULONG_PTR  Lock;
+    LIST_ENTRY IoCompletionInformationList;
+    PVOID      Callback;
+    ULONG      NumaNode;
+    UCHAR      IdealProcessor;
+    BYTE       Padding0[3];
+} TP_DIRECT, *PTP_DIRECT;
+
+_Static_assert(sizeof(WORKER_FACTORY_BASIC_INFORMATION) == 0x78,
+    "WORKER_FACTORY_BASIC_INFORMATION size mismatch for x64 Windows");
+_Static_assert(offsetof(WORKER_FACTORY_BASIC_INFORMATION, StartRoutine) == 0x48,
+    "WORKER_FACTORY_BASIC_INFORMATION.StartRoutine offset mismatch");
+_Static_assert(offsetof(WORKER_FACTORY_BASIC_INFORMATION, StartParameter) == 0x50,
+    "WORKER_FACTORY_BASIC_INFORMATION.StartParameter offset mismatch");
+_Static_assert(sizeof(TP_TASK) == 0x20, "TP_TASK size mismatch for x64 Windows");
+_Static_assert(sizeof(TP_DIRECT) == 0x48, "TP_DIRECT size mismatch for x64 Windows");
+_Static_assert(offsetof(TP_DIRECT, Callback) == 0x38, "TP_DIRECT.Callback offset mismatch for x64 Windows");
